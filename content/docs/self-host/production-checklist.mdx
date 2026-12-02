@@ -45,6 +45,7 @@ description: Essential checks before going live
 - [ ] **`supasheet` schema exposed** via PostgREST (`[api].schemas` includes `supasheet` and every domain schema you use)
 - [ ] **Grants seeded** — every table, view, chart, dashboard, report, and template has an explicit `GRANT` to the roles that should see it
 - [ ] At least one user holds the **`x-admin`** role
+- [ ] **Public sign-ups** are off (the default) — or deliberately on, with nothing granted to `authenticated` that self-registered users must not see ([Sign-ups](/user-management#sign-ups))
 - [ ] **Audit triggers** attached to tables you want to track
 - [ ] Nothing extra needed for the **Audit / Comments** tabs — audit visibility follows the fixed `SELECT` grant on `supasheet.audit_logs`, comment visibility follows the resource's own `SELECT` grant
 
@@ -70,7 +71,7 @@ description: Essential checks before going live
 ## Testing
 
 - [ ] **Authentication flows**
-  - Sign up, sign in, password reset, MFA enrol/verify
+  - Sign in, invite/create user, password reset, MFA enrol/verify (and sign up, if you enabled it)
   - OAuth identities link/unlink
 - [ ] **Admin flows**
   - Create / invite / update / delete users via Edge Functions

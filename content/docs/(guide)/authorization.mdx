@@ -22,23 +22,27 @@ This is a deliberate departure from many role/permission frameworks that model a
 
 ### Native Postgres Roles
 
-Supasheet ships three roles, created directly with `CREATE ROLE`:
+Every request runs as a real Postgres role. Supabase already provides two of them, and Supasheet adds one:
+
+| Role | Comes from | Who runs as it |
+| --- | --- | --- |
+| `anon` | Supabase | Requests with no signed-in user |
+| `authenticated` | Supabase | Every signed-in user — including any user who has no role assigned |
+| `x-admin` | Supasheet (base migration) | Users you assign the super-admin role |
+
+All three are `nologin`: nobody connects to Postgres *as* these roles directly. PostgREST connects as `authenticator` and switches into the right role for each request. Supasheet creates `x-admin` the same way Supabase sets up `anon` and `authenticated`:
 
 ```sql
 create role "x-admin" nologin;
-create role "admin" nologin;
-create role "user" nologin;
+
+-- authenticator (PostgREST's connection role) may switch into it
+grant "x-admin" to authenticator;
+
+-- x-admin inherits everything granted to `authenticated`
+grant authenticated to "x-admin";
 ```
 
-Each is `nologin` — nobody connects to Postgres *as* these roles directly. Instead, they're wired into Supabase's connection pooling so PostgREST can assume them per request:
-
-```sql
--- The connection-pooling role (authenticator) is allowed to become any of these
-grant "x-admin", "admin", "user" to authenticator;
-
--- Each app role inherits everything already granted to `authenticated`
-grant authenticated to "x-admin", "admin", "user";
-```
+**These three roles are enough for most projects** — see [Built-in Roles](#built-in-roles). Create [custom roles](#adding-custom-roles) only when signed-in users need a finer split.
 
 ### From JWT to Postgres Role
 
@@ -64,7 +68,7 @@ end;
 $$;
 ```
 
-PostgREST reads that `role` claim and issues `SET ROLE "<role>"` for the request. From that point on, every query — every `SELECT`, `INSERT`, `UPDATE`, `DELETE`, and every RLS policy evaluation — runs *as that Postgres role*. Whatever you've `GRANT`ed to `"user"` is what a user-role request can do; nothing more.
+PostgREST reads that `role` claim and issues `SET ROLE "<role>"` for the request. From that point on, every query — every `SELECT`, `INSERT`, `UPDATE`, `DELETE`, and every RLS policy evaluation — runs *as that Postgres role*. Whatever you've `GRANT`ed to that role (plus what it inherits from `authenticated`) is what the request can do; nothing more. A user with no role assigned simply runs as `authenticated`.
 
 <Callout type="warn">
 This means the JWT's `role` claim is the single source of truth for "what native Postgres role is this request running as." There's no separate app-level role lookup at query time — Postgres's own privilege system does the enforcement.
@@ -72,23 +76,29 @@ This means the JWT's `role` claim is the single source of truth for "what native
 
 ### Built-in Roles
 
-#### `user` (Default)
-- Automatically assigned via a `before insert` trigger on `auth.users` (`supasheet.assign_default_role`) that sets `raw_app_meta_data->>'role'` to `'user'` when nothing else was requested at sign-up
-- Has no grants by default — grant access explicitly for each resource
-- Recommended for end-users of your application
+#### `anon` (Supabase)
+- Requests made without a signed-in user
+- Grant to it only for data that is intentionally public
 
-#### `admin`
-- An intermediate role with no built-in grants
-- Reserved for application admins; grant the resource privileges that match your business rules
+#### `authenticated` (Supabase)
+- Every signed-in user. A user with no role assigned runs as exactly this role, and `x-admin` and every custom role inherit its grants
+- **The default target for grants**: `grant ... to authenticated` means "every signed-in user may do this"
 
-#### `x-admin`
-- The Supasheet super-admin role
-- Granted full access to the entire `supasheet` schema (users, audit logs, notifications, configs, etc.) directly in the base migrations
-- The only role whose UI capability checks are hardcoded rather than grant-derived: every admin Edge Function (create/invite/update/delete/ban/generate-link/set-role users) requires `x-admin` membership specifically, checked via `pg_has_role`
+#### `x-admin` (Supasheet)
+- The super-admin role — the only role Supasheet creates
+- Granted broad access to the `supasheet` schema (users, audit logs, notifications, …) in the base migrations, and the target of every built-in admin override (`pg_has_role(current_user, 'x-admin', 'member')`)
+- Every admin Edge Function (create/invite/update/delete/ban/generate-link/set-role users) requires `x-admin` specifically
+- Inherits everything granted to `authenticated`, so on your own tables grant it only the extras (typically `delete`)
 
 <Callout type="warn">
 `x-admin` is the only role that can manage other users and roles through the UI (under **Core → Users**). Always have at least one user with this role.
 </Callout>
+
+<Callout type="info" title="Sign-ups are off by default">
+A grant to `authenticated` reaches **anyone who can sign in**, so Supasheet ships with public sign-ups disabled: users exist only when an `x-admin` creates or invites them (see [User Management](/user-management#sign-ups)). If you turn sign-ups on, everyone who registers gets what `authenticated` holds — keep restricted data on `x-admin` or a [custom role](#adding-custom-roles).
+</Callout>
+
+A typical project needs nothing else: public data → `anon`, what every signed-in user may do → `authenticated`, admin-only operations → `x-admin`.
 
 ### Helper Functions
 
@@ -112,21 +122,20 @@ Access to a table, view, materialized view, dashboard widget, chart, or report i
 
 ### Tables
 
-Tables typically need all four operations granted to the roles that should have full CRUD:
+Revoke the defaults, grant what every signed-in user may do to `authenticated`, and grant only the extras to `x-admin`:
 
 ```sql
 revoke all on table public.tasks
-from authenticated, service_role;
+from public, anon, authenticated, service_role;
 
-grant select, insert, update, delete on table public.tasks to "user";
-grant select, insert, update, delete on table public.tasks to "x-admin";
+-- every signed-in user (x-admin and custom roles inherit this)
+grant select, insert, update on table public.tasks to authenticated;
+
+-- admins can additionally delete
+grant delete on table public.tasks to "x-admin";
 ```
 
-Grant only what a role should actually have — for example, a role that can create and read but never delete:
-
-```sql
-grant select, insert, update on table public.tasks to "editor";
-```
+For an admin-only table, grant to `x-admin` alone and nothing to `authenticated`.
 
 ### Views, Materialized Views, Dashboards, Charts, Reports
 
@@ -134,9 +143,9 @@ All read-only resource types only ever need `SELECT`:
 
 ```sql
 revoke all on public.task_status_pie
-from authenticated, service_role;
+from public, anon, authenticated, service_role;
 
-grant select on public.task_status_pie to "user";
+grant select on public.task_status_pie to authenticated;
 ```
 
 <Callout type="info">
@@ -162,7 +171,7 @@ Because this is computed from the request's actual active role rather than looke
 
 Two special-case capabilities from earlier permission-table-based designs are now handled globally instead of per-resource:
 
-- **Audit trail visibility** needs no per-resource setup — `supasheet.audit_logs` is read directly (no wrapper function), gated by a table `SELECT` grant (already held by `"user"` and `"x-admin"`) plus two RLS policies: `x-admin` sees every row; everyone else only sees rows where `created_by = auth.uid()` (their own actions). Add another permissive `select` policy on the table if a role needs a different rule — don't edit the two existing ones.
+- **Audit trail visibility** needs no per-resource setup — `supasheet.audit_logs` is read directly (no wrapper function), gated by a table `SELECT` grant (already held by `authenticated`, and so by every role) plus two RLS policies: `x-admin` sees every row; everyone else only sees rows where `created_by = auth.uid()` (their own actions). Add another permissive `select` policy on the table if a role needs a different rule — don't edit the two existing ones.
 - **Comment read/write access** is simply the table's existing `SELECT` privilege — if a role can read a table, it can read and post comments on its rows. There's no separate comment grant to add.
 
 ## Assigning Roles to Users
@@ -175,8 +184,7 @@ update auth.users
 set raw_app_meta_data = raw_app_meta_data || jsonb_build_object('role', 'manager')
 where id = 'user-uuid-here';
 
--- Unassign — falls back to whatever assign_default_role does on next sign-in-adjacent trigger,
--- but for an existing user this simply clears the claim:
+-- Unassign — the user falls back to plain `authenticated`:
 update auth.users
 set raw_app_meta_data = raw_app_meta_data - 'role'
 where id = 'user-uuid-here';
@@ -190,7 +198,7 @@ In the UI, an `x-admin` assigns roles from **Core → Users → (a user) → Sec
 
 ## Adding Custom Roles
 
-Creating a new role is exactly the same recipe used for the built-in ones — there's no enum to extend first:
+You only need a custom role when signed-in users must be split further than "everyone" (`authenticated`) versus "admins" (`x-admin`) — for example, managers who can approve while agents can't, or registered users who should see nothing until someone grants them a role. Creating one is the same recipe used for `x-admin` — there's no enum to extend first:
 
 ```sql
 do $$
@@ -204,14 +212,17 @@ $$;
 grant "manager" to authenticator;
 grant authenticated to "manager";
 
--- Now grant it access like any other role
-grant select, update on table public.tasks to "manager";
+-- It already has everything granted to `authenticated`;
+-- grant only what it adds on top
+grant delete on table public.tasks to "manager";
 ```
+
+`supabase/seed.sql` contains a commented-out scaffold for `user` and `admin` roles (plus a trigger that assigns `user` on sign-up) if you want those as a starting point.
 
 Assign it to a user the same way as any built-in role — `update auth.users set raw_app_meta_data = raw_app_meta_data || jsonb_build_object('role', 'manager') where id = ...`.
 
 <Callout type="info">
-The Core → Users role selector in the UI only offers the three built-in roles out of the box (it doesn't yet enumerate custom roles dynamically). Assign a custom role via SQL, or wire up your own picker against `pg_roles` filtered to members of `authenticated`.
+The Core → Users role selector lists `x-admin` and every custom role (via `supasheet.get_roles()`); choosing **None** returns the user to plain `authenticated`.
 </Callout>
 
 ## Row Level Security (RLS)
@@ -349,9 +360,11 @@ When adding a new resource:
 -- 1. Create the table
 create table tasks (...);
 
--- 2. Revoke default grants, then grant exactly what each role needs
-revoke all on table tasks from authenticated, service_role;
-grant select, insert, update, delete on table tasks to "user";
+-- 2. Revoke default grants, then grant what every signed-in user needs
+--    (and only the extras to x-admin)
+revoke all on table tasks from public, anon, authenticated, service_role;
+grant select, insert, update on table tasks to authenticated;
+grant delete on table tasks to "x-admin";
 
 -- 3. Enable RLS
 alter table tasks enable row level security;
@@ -373,6 +386,7 @@ Supasheet's meta schema is kept in sync automatically by event triggers (`table_
 ## Key Takeaways
 
 - **Roles and grants** control UI visibility (what resources appear) — real `CREATE ROLE` + `GRANT`/`REVOKE`, no permissions table
+- **`anon`, `authenticated`, and `x-admin` cover most projects** — add a custom role only for a finer split of signed-in users
 - **RLS** controls data access (which rows are accessible), layered on top of whatever the grant already allows
 - **The JWT's `role` claim drives `SET ROLE`** — PostgREST runs every request as that native Postgres role
 - **A user has one role at a time**, stored on `auth.users.raw_app_meta_data->>'role'`, not a `user_roles` join table

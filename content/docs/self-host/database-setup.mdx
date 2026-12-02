@@ -85,7 +85,7 @@ The migrations in `supabase/migrations/` build the complete platform layer:
 - **Schemas**: `supasheet` (Supasheet's meta + RBAC + audit/notifications/comments), plus `public` (yours to use)
 - **Meta layer**: `supasheet.tables`, `columns`, `views`, `materialized_views` — materialized views refreshed manually via `select supasheet.refresh_metadata();` after DDL changes (see [Database Schema](/database-schema#refreshing-the-meta-layer))
 - **Users**: `supasheet.users` with triggers to mirror `auth.users`
-- **RBAC**: native Postgres roles (`x-admin`/`admin`/`user`, created via `CREATE ROLE`), a Custom Access Token Hook wiring `auth.users.raw_app_meta_data->>'role'` into the JWT, and the helper `has_role()` — access to resources is granted directly via `GRANT`/`REVOKE`, not a permissions table
+- **RBAC**: native Postgres roles — Supabase's `anon` and `authenticated` plus Supasheet's `x-admin` cover most projects; `CREATE ROLE` your own only for a finer split (`user`/`admin` are an optional scaffold in `supabase/seed.sql`), a Custom Access Token Hook wiring `auth.users.raw_app_meta_data->>'role'` into the JWT, and the helper `has_role()` — access to resources is granted directly via `GRANT`/`REVOKE`, not a permissions table
 - **Audit log**: `supasheet.audit_logs` and `audit_trigger_function()`
 - **Notifications**: `supasheet.notifications` + `user_notifications` + `create_notification()` / resolver helpers
 - **Comments**: `supasheet.comments` and `get_comments()`
@@ -111,7 +111,7 @@ schemas = ["public", "supasheet"]
 
 This exposes:
 - `public` - Your application tables (exposed by default)
-- `supasheet` - All Supasheet internal tables including accounts, roles, permissions, dashboards, charts, and reports
+- `supasheet` - Supasheet's internal schema: users, the meta layer, audit logs, notifications, comments, configs, and the dashboard/chart/report/template helpers (roles and permissions are native Postgres roles and grants, not tables)
 </Step>
 
 <Step>
@@ -155,7 +155,9 @@ Each migration that adds tables typically does five things — create the table,
 CREATE TABLE store.products (...);
 
 REVOKE ALL ON TABLE store.products FROM authenticated, service_role;
-GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE store.products TO "user";
+-- every signed-in user; admins can additionally delete
+GRANT SELECT, INSERT, UPDATE ON TABLE store.products TO authenticated;
+GRANT DELETE ON TABLE store.products TO "x-admin";
 
 ALTER TABLE store.products ENABLE ROW LEVEL SECURITY;
 -- ... policies, audit trigger ...

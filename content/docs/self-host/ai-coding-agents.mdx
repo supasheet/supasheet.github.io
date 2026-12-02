@@ -105,7 +105,7 @@ npx supabase gen types typescript --local \
 ```
 
 <Callout type="warn">
-Review generated migrations before applying them anywhere that matters. Pay particular attention to RLS policies and `grant` statements — check that grants go only to the specific roles that should have them (never a blanket `to authenticated`), and that any policy using `using (true)` genuinely has no row-level condition it should have instead (e.g. an ownership check) rather than just defaulting to it.
+Review generated migrations before applying them anywhere that matters. Pay particular attention to RLS policies and `grant` statements — check that what's granted to `authenticated` is really meant for every signed-in user (sign-ups are off by default; if you enabled them, that's anyone who registers), that admin-only operations go to `x-admin` or a custom role, and that any policy using `using (true)` genuinely has no row-level condition it should have instead (e.g. an ownership check) rather than just defaulting to it.
 </Callout>
 
 Useful review anchors, all in the main repo:

@@ -43,7 +43,7 @@ comment on view public.task_trend_area is '{"type": "chart", "name": "Task Trend
 
 -- Step 3: Grant access
 revoke all on public.task_trend_area from authenticated, service_role;
-grant select on public.task_trend_area to "user";
+grant select on public.task_trend_area to authenticated;
 ```
 
 ### Bar Chart
@@ -70,7 +70,7 @@ comment on view public.task_priority_bar is '{"type": "chart", "name": "Task Pri
 
 -- Grant access
 revoke all on public.task_priority_bar from authenticated, service_role;
-grant select on public.task_priority_bar to "user";
+grant select on public.task_priority_bar to authenticated;
 ```
 
 ### Line Chart
@@ -92,7 +92,7 @@ comment on view public.task_completion_line is '{"type": "chart", "name": "Task 
 
 -- Grant access
 revoke all on public.task_completion_line from authenticated, service_role;
-grant select on public.task_completion_line to "user";
+grant select on public.task_completion_line to authenticated;
 ```
 
 ### Pie Chart
@@ -111,7 +111,7 @@ comment on view public.task_status_pie is '{"type": "chart", "name": "Task Statu
 
 -- Grant access
 revoke all on public.task_status_pie from authenticated, service_role;
-grant select on public.task_status_pie to "user";
+grant select on public.task_status_pie to authenticated;
 ```
 
 ### Radar Chart
@@ -132,7 +132,7 @@ comment on view public.task_metrics_radar is '{"type": "chart", "name": "Task Me
 
 -- Grant access
 revoke all on public.task_metrics_radar from authenticated, service_role;
-grant select on public.task_metrics_radar to "user";
+grant select on public.task_metrics_radar to authenticated;
 ```
 
 ### Additional Patterns

@@ -59,7 +59,9 @@ create index idx_tasks_status on tasks (status);
 -- 'user' role needs.
 revoke all on table tasks from authenticated, service_role;
 
-grant select, insert, update, delete on table tasks to "user";
+-- every signed-in user; admins can additionally delete
+grant select, insert, update on table tasks to authenticated;
+grant delete on table tasks to "x-admin";
 
 ALTER TABLE public.tasks ENABLE ROW LEVEL SECURITY;
 

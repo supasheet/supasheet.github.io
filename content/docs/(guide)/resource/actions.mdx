@@ -51,7 +51,7 @@ COMMENT ON FUNCTION demo.cancel_project (uuid, text) IS '{
 }';
 
 REVOKE ALL ON FUNCTION demo.cancel_project (uuid, text) FROM public, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION demo.cancel_project (uuid, text) TO "x-admin", "user";
+GRANT EXECUTE ON FUNCTION demo.cancel_project (uuid, text) TO authenticated;
 ```
 
 <Callout type="info">
@@ -121,7 +121,7 @@ COMMENT ON FUNCTION demo.set_project_priority (uuid, demo.priority_level) IS '{
 }';
 
 REVOKE ALL ON FUNCTION demo.set_project_priority (uuid, demo.priority_level) FROM public, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION demo.set_project_priority (uuid, demo.priority_level) TO "x-admin", "user";
+GRANT EXECUTE ON FUNCTION demo.set_project_priority (uuid, demo.priority_level) TO authenticated;
 ```
 
 Supasheet finds the target column by walking the function's arguments (after stripping `p_`) for the first one whose name matches a column on the resource with data type `USER-DEFINED` (i.e. a Postgres enum/domain — see [Data Types](/resource/data-types)).
@@ -209,7 +209,7 @@ COMMENT ON FUNCTION demo.duplicate_task (uuid) IS '{
 }';
 
 REVOKE ALL ON FUNCTION demo.duplicate_task (uuid) FROM public, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION demo.duplicate_task (uuid) TO "x-admin", "user";
+GRANT EXECUTE ON FUNCTION demo.duplicate_task (uuid) TO authenticated;
 ```
 
 ### Conditional action, no confirmation needed
@@ -234,7 +234,7 @@ COMMENT ON FUNCTION demo.publish_portfolio_item (uuid) IS '{
 }';
 
 REVOKE ALL ON FUNCTION demo.publish_portfolio_item (uuid) FROM public, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION demo.publish_portfolio_item (uuid) TO "x-admin", "user";
+GRANT EXECUTE ON FUNCTION demo.publish_portfolio_item (uuid) TO authenticated;
 ```
 
 Once published, the action disappears from that row — `visible` re-evaluates against the freshly refetched record.

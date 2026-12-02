@@ -16,9 +16,9 @@ It follows a **SQL-first** philosophy: you define your data model and business l
 
 ### Key Features
 
-- **Authentication** — Sign in, sign up, password reset, MFA, OAuth identities
+- **Authentication** — Sign in, invite-only by default (public sign-up optional), password reset, MFA, OAuth identities
 - **User Management** — Create, invite, update, and delete users via the Supabase Admin API
-- **Authorization (RBAC)** — Three built-in roles (`x-admin`, `admin`, `user`) with fine-grained per-table permissions and PostgreSQL Row Level Security
+- **Authorization (RBAC)** — Native Postgres roles and grants: Supabase's `anon` and `authenticated` plus Supasheet's `x-admin` cover most projects, with custom roles when you need a finer split; enforced with PostgreSQL Row Level Security
 - **Resource (CRUD)** — Auto-generated create / read / update / delete UIs for any table or view
 - **Seven View Types** — Sheet (table), Kanban, Calendar, Gallery, List, Tree, and Gantt, switchable per resource
 - **Form Sections** — Organize create/update forms into collapsible titled sections with per-mode field visibility

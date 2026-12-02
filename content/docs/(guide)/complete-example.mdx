@@ -150,9 +150,9 @@ Revoke the default grants, grant exactly what each role needs, enable RLS, then 
 -- Revoke default grants
 REVOKE ALL ON TABLE public.tasks FROM authenticated, service_role;
 
--- Grant CRUD to the roles that should have it
-GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.tasks TO "user";
-GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.tasks TO "x-admin";
+-- Every signed-in user can read, create, and edit; admins can additionally delete
+GRANT SELECT, INSERT, UPDATE ON TABLE public.tasks TO authenticated;
+GRANT DELETE ON TABLE public.tasks TO "x-admin";
 
 -- Enable RLS
 ALTER TABLE public.tasks ENABLE ROW LEVEL SECURITY;
@@ -485,13 +485,13 @@ EXECUTE FUNCTION supasheet.audit_trigger_function();
 There's no separate "grant permissions to roles" step — every `GRANT` in Steps 5–9 already *is* the access control. This step is just a sanity check that every resource is reachable by the roles you expect:
 
 ```sql
--- Should return true for "user" on everything a signed-up end-user needs
-select has_table_privilege('user', 'public.tasks', 'select');
-select has_table_privilege('user', 'public.tasks', 'insert');
-select has_table_privilege('user', 'public.user_tasks', 'select');
-select has_table_privilege('user', 'public.task_summary', 'select');
-select has_table_privilege('user', 'public.task_trend_area', 'select');
-select has_table_privilege('user', 'public.task_report', 'select');
+-- Should return true for authenticated (every signed-in user) on everything end-users need
+select has_table_privilege('authenticated', 'public.tasks', 'select');
+select has_table_privilege('authenticated', 'public.tasks', 'insert');
+select has_table_privilege('authenticated', 'public.user_tasks', 'select');
+select has_table_privilege('authenticated', 'public.task_summary', 'select');
+select has_table_privilege('authenticated', 'public.task_trend_area', 'select');
+select has_table_privilege('authenticated', 'public.task_report', 'select');
 ```
 
 <Callout type="info">
@@ -550,10 +550,10 @@ grant select on public.users to authenticated;
 --    `references supasheet.users(id)` — never at the replica view)
 CREATE TABLE [table] (...);
 
--- 4. Revoke default grants, grant exactly what each role needs, enable RLS
+-- 4. Revoke default grants, grant to authenticated (+ extras to x-admin), enable RLS
 revoke all on table [table] from authenticated, service_role;
-grant select, insert, update, delete on table [table] to "user";
-grant select, insert, update, delete on table [table] to "x-admin";
+grant select, insert, update on table [table] to authenticated;
+grant delete on table [table] to "x-admin";
 alter table [table] enable row level security;
 create policy [table]_select on [table] for select to authenticated using (true);
 -- ... other policies (using (true), or a real row-level condition if rows
@@ -564,21 +564,21 @@ create policy [table]_select on [table] for select to authenticated using (true)
 --    roles that should see it:
 create or replace view public.vw_[table] ...;
 revoke all on public.vw_[table] from authenticated, service_role;
-grant select on public.vw_[table] to "user";
+grant select on public.vw_[table] to authenticated;
 
 -- 6. Create dashboard widget views with metadata (grant + comment each)
 create or replace view public.[widget_name] ...;
-grant select on public.[widget_name] to "user";
+grant select on public.[widget_name] to authenticated;
 comment on view public.[widget_name] is '{"type": "dashboard_widget", "name": "...", "description": "...", "widget_type": "card_1"}';
 
 -- 7. Create chart views with metadata (grant + comment each)
 create or replace view public.[chart_name] ...;
-grant select on public.[chart_name] to "user";
+grant select on public.[chart_name] to authenticated;
 comment on view public.[chart_name] is '{"type": "chart", "name": "...", "description": "...", "chart_type": "line"}';
 
 -- 8. Create report views with metadata (grant + comment each)
 create or replace view public.[report_name] ...;
-grant select on public.[report_name] to "user";
+grant select on public.[report_name] to authenticated;
 comment on view public.[report_name] is '{"type": "report", "name": "...", "description": "..."}';
 
 -- 9. Add audit triggers

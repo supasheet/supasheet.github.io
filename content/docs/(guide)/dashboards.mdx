@@ -39,7 +39,7 @@ where status != 'completed';
 
 -- Step 2: Grant permissions
 revoke all on public.task_summary from authenticated, service_role;
-grant select on public.task_summary to "user";
+grant select on public.task_summary to authenticated;
 
 -- Step 3: Add metadata comment
 comment on view public.task_summary is '{"type": "dashboard_widget", "name": "Task Summary", "description": "Summary of active tasks", "widget_type": "card_1"}';
@@ -59,7 +59,7 @@ from tasks;
 
 -- Grant permissions
 revoke all on public.task_completion_rate from authenticated, service_role;
-grant select on public.task_completion_rate to "user";
+grant select on public.task_completion_rate to authenticated;
 
 -- Add metadata comment
 comment on view public.task_completion_rate is '{"type": "dashboard_widget", "name": "Task Completion Rate", "description": "Completed vs Active tasks", "widget_type": "card_2"}';
@@ -81,7 +81,7 @@ from tasks;
 
 -- Grant permissions
 revoke all on public.tasks_by_status from authenticated, service_role;
-grant select on public.tasks_by_status to "user";
+grant select on public.tasks_by_status to authenticated;
 
 -- Add metadata comment
 comment on view public.tasks_by_status is '{"type": "dashboard_widget", "name": "Tasks by Status", "description": "Completed tasks stats", "widget_type": "card_3"}';
@@ -104,7 +104,7 @@ from tasks;
 
 -- Grant permissions
 revoke all on public.task_urgent_count from authenticated, service_role;
-grant select on public.task_urgent_count to "user";
+grant select on public.task_urgent_count to authenticated;
 
 -- Add metadata comment
 comment on view public.task_urgent_count is '{"type": "dashboard_widget", "name": "Task Urgent Count", "description": "High priority tasks", "widget_type": "card_4"}';
@@ -126,7 +126,7 @@ limit 10;
 
 -- Grant permissions
 revoke all on public.task_list_simple from authenticated, service_role;
-grant select on public.task_list_simple to "user";
+grant select on public.task_list_simple to authenticated;
 
 -- Add metadata comment
 comment on view public.task_list_simple is '{"type": "dashboard_widget", "name": "Recent Tasks", "description": "Latest tasks in the system", "widget_type": "table_1"}';
@@ -155,7 +155,7 @@ limit 10;
 
 -- Grant permissions
 revoke all on public.task_list_detailed from authenticated, service_role;
-grant select on public.task_list_detailed to "user";
+grant select on public.task_list_detailed to authenticated;
 
 -- Add metadata comment
 comment on view public.task_list_detailed is '{"type": "dashboard_widget", "name": "Task Overview", "description": "Detailed task listing", "widget_type": "table_2"}';

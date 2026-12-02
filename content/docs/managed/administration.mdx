@@ -11,17 +11,18 @@ Manage your app's users from the platform — backed by the admin edge functions
 - **Update** profiles and credentials.
 - **Delete** users.
 
-These are the same capabilities described in [User Management](/user-management), operated from the platform UI instead of the self-hosted admin pages.
+These are the same capabilities described in [User Management](/user-management), operated from the platform UI instead of the self-hosted admin pages. Public sign-ups are off by default (an install option), so this is how people get access — see [Sign-ups](/user-management#sign-ups).
 
 ## Roles & Permissions
 
-Supasheet ships three roles (`x-admin`, `admin`, `user`) with fine-grained per-table permissions (see [Authorization](/authorization)). The platform gives you matrix editors for:
+Supasheet roles are native Postgres roles, and permissions are real `GRANT`s (see [Authorization](/authorization)). Most projects need only the roles every install already has: `anon` (not signed in), `authenticated` (every signed-in user, including users with no role assigned), and `x-admin` (super-admin). Create custom roles only when signed-in users need a finer split. The platform gives you:
 
-- **Role permissions** — which role can select / insert / update / delete each table.
-- **View permissions** — the same, per SQL view.
-- **User roles** — which users hold which roles.
+- **Roles** — create and delete custom roles. A new role inherits what's granted to `authenticated` and nothing more.
+- **Table privileges** — which role can select / insert / update / delete each table, including column-level grants, from the table's Security tab.
+- **View privileges** — the same, per SQL view and materialized view.
+- **User roles** — the one role each user holds (stored in `app_metadata.role`).
 
-Changes take effect immediately in the hosted app.
+Privilege changes take effect immediately in the hosted app. A user's role change takes effect on their next sign-in or token refresh, because the role travels in the JWT.
 
 ## Storage
 

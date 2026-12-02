@@ -28,9 +28,9 @@ join supasheet.users a on t.user_id = a.id;
 -- Step 2: Add metadata comment
 comment on view public.task_report is '{"type": "report", "name": "Task Summary", "description": "Summary of active tasks"}';
 
--- Step 3: Grant permissions (revoke all, then grant select to the roles that should see it)
+-- Step 3: Grant permissions (revoke all, then grant select — authenticated = every signed-in user)
 revoke all on public.task_report from authenticated, service_role;
-grant select on public.task_report to "user";
+grant select on public.task_report to authenticated;
 ```
 
 **Report Comment Metadata:**

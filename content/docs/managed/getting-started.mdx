@@ -30,7 +30,11 @@ Click **Install**. The installer runs three steps and streams progress as it goe
 
 1. **Edge functions** — deploys the admin functions used for user management (create, invite, update, delete users, and magic-link generation).
 2. **Migrations** — applies the official Supasheet SQL migrations to your database: the `supasheet` meta schema, roles and permissions, dashboards, charts, reports, audit logs, storage, notifications, templates, and comments.
-3. **Data API** — exposes the `supasheet` schema through your project's Data API so the frontend can read its configuration.
+3. **Data API** — exposes the `supasheet` schema through your project's Data API so the frontend can read its configuration, wires up the custom access token hook, and — unless you untick **Disable public sign-ups** — turns off public sign-ups so only users you create or invite can sign in.
+
+<Callout type="warn" title="Sign-ups">
+Leave **Disable public sign-ups** checked unless this Supabase project's own app needs open registration. Supasheet grants most access to the `authenticated` role, so with sign-ups open anyone who registers gets it. You can change this later in the Supabase dashboard (Authentication → Sign In / Providers). See [Sign-ups](/user-management#sign-ups).
+</Callout>
 
 <Callout type="info">
 These are the same migrations as the open-source repository, applied through the Supabase Management API. Nothing proprietary is written into your database.
@@ -52,7 +56,7 @@ Click **Open** to launch the hosted frontend:
 https://<your-project-ref>.supasheet.app
 ```
 
-Sign in with a user from your Supabase project's auth. From here, everything in the [Guide](/quickstart) about how resources, dashboards, and permissions behave applies equally to the hosted app.
+Sign in with a user from your Supabase project's auth. Since sign-ups are off, create your first user from the platform's **Users** page (or the Supabase dashboard) and give them the `x-admin` role. From here, everything in the [Guide](/quickstart) about how resources, dashboards, and permissions behave applies equally to the hosted app.
 </Step>
 
 <Step>

@@ -14,7 +14,7 @@ The server speaks the standard MCP streamable-HTTP transport, so it works with C
 ## Connecting
 
 ```
-https://mcp.supasheet.com/mcp
+https://mcp.supasheet.app/mcp
 ```
 
 No tokens to create or paste: the server is its own OAuth 2.1 authorization server. Your MCP client discovers it, registers automatically, and opens a browser window where you sign in with the **same Supabase account you use on the Supasheet platform**. Your Supabase credentials stay on the server — MCP clients only ever hold a Supasheet-issued token.
@@ -22,7 +22,7 @@ No tokens to create or paste: the server is its own OAuth 2.1 authorization serv
 Claude Code:
 
 ```bash
-claude mcp add --transport http supasheet https://mcp.supasheet.com/mcp
+claude mcp add --transport http supasheet https://mcp.supasheet.app/mcp
 ```
 
 or in `.mcp.json`:
@@ -32,7 +32,7 @@ or in `.mcp.json`:
   "mcpServers": {
     "supasheet": {
       "type": "http",
-      "url": "https://mcp.supasheet.com/mcp"
+      "url": "https://mcp.supasheet.app/mcp"
     }
   }
 }
@@ -42,7 +42,7 @@ One connection covers all your projects: each tool takes a `project_ref` paramet
 
 ### Read-only mode
 
-Append `?read_only=true` to the URL to hide all write tools (`apply_migration`, `expose_schema`, `hide_schema`, `set_role_permissions`, `refresh_metadata`) and force `execute_sql` into a read-only transaction. Useful for exploration and review sessions.
+Append `?read_only=true` to the URL to hide all write tools (`apply_migration`, `expose_schema`, `hide_schema`, `create_role`, `drop_role`, `set_privileges`, `set_user_role`, `refresh_metadata`) and force `execute_sql` into a read-only transaction. Useful for exploration and review sessions.
 
 <Callout title="Read-only is transactional">
 Queries still run as the project's `postgres` role via the Supabase Management API; read-only mode is enforced by running statements in a read-only transaction, the same approach as the official Supabase MCP.
@@ -53,19 +53,20 @@ Queries still run as the project's `postgres` role via the Supabase Management A
 | Group | Tools |
 | --- | --- |
 | Account | `list_projects` |
-| Database | `list_schemas`, `list_tables`, `list_columns`, `list_views`, `list_materialized_views`, `list_types`, `list_policies`, `list_triggers`, `list_indexes`, `list_check_constraints`, `execute_sql`, `apply_migration` |
-| Supasheet | `get_supasheet_status`, `expose_schema`, `hide_schema`, `list_role_permissions`, `set_role_permissions`, `refresh_metadata` |
+| Database | `list_schemas`, `list_tables`, `list_columns`, `list_views`, `list_feature_views`, `list_materialized_views`, `list_types`, `list_policies`, `list_triggers`, `list_functions`, `list_indexes`, `list_check_constraints`, `execute_sql`, `apply_migration` |
+| Supasheet | `get_supasheet_status`, `expose_schema`, `hide_schema`, `refresh_metadata` |
+| Roles & access | `list_roles`, `create_role`, `drop_role`, `list_privileges`, `set_privileges`, `list_users`, `set_user_role` |
 | Conventions | `list_conventions`, `get_conventions` |
 
-The conventions tools embed the full Supasheet SQL rulebook (the same knowledge that powers the [AI coding agents skill](/self-host/ai-coding-agents), synced from the open-source repo) so the connected agent generates correct table metadata JSON, RLS policies, permission enums, and view contracts.
+The conventions tools embed the full Supasheet SQL rulebook (the same knowledge that powers the [AI coding agents skill](/self-host/ai-coding-agents), synced from the open-source repo) so the connected agent generates correct table metadata JSON, grants and RLS policies, view contracts, row actions, and custom forms.
 
-The introspection tools return the JSON comment metadata on tables, columns, and views, so an agent can read a resource's existing UI configuration (views, field sections, filter presets, widget and chart types) before changing it.
+The introspection tools return the JSON comment metadata on tables, columns, views, and functions, so an agent can read a resource's existing UI configuration (views, field sections, filter presets, widget and chart types, row actions, forms) before changing it. `list_privileges` shows the grant matrix — which role can select, insert, update, or delete each resource (including column-level grants) and execute each action or form.
 
-`apply_migration` records each migration in `supabase_migrations.schema_migrations` and automatically runs `select supasheet.refresh_metadata()` after DDL so new resources appear in your Supasheet app immediately. After creating a new Postgres schema, agents call `expose_schema` to publish it through the Data API, and `set_role_permissions` to make the new resources visible to a role.
+`apply_migration` records each migration in `supabase_migrations.schema_migrations` and automatically runs `select supasheet.refresh_metadata()` after DDL so new resources appear in your Supasheet app immediately. After creating a new Postgres schema, agents call `expose_schema` to publish it through the Data API. Access is granted in the migration itself: revoke all, then grant what every signed-in user may do to `authenticated` and admin-only extras to `x-admin` — the built-in roles cover most projects. `create_role`, `set_privileges`, and `set_user_role` adjust roles and access afterwards, when you need a finer split. Privilege changes apply immediately; a user's role change applies on their next sign-in or token refresh.
 
 ## Typical Flow
 
 1. Connect your MCP client and sign in with your Supabase account when the browser window opens.
-2. Prompt: *"Add an expenses module: categories and expenses tables, a kanban by status, a monthly spend chart, and give the `user` role read access."*
-3. The agent calls `list_projects` and `get_supasheet_status` to orient itself, reads the relevant conventions, then applies ordered migrations via `apply_migration` and seeds access with `set_role_permissions`.
+2. Prompt: *"Add an expenses module: categories and expenses tables, a kanban by status, a monthly spend chart. Everyone signed in can read and add expenses; only admins can delete."*
+3. The agent calls `list_projects` and `get_supasheet_status` to orient itself, reads the relevant conventions, then applies ordered migrations via `apply_migration` — granting `select, insert` to `authenticated` and `delete` to `x-admin`. No new roles are needed; it would use `create_role` only if you asked for a finer split (say, managers who approve expenses).
 4. Refresh your Supasheet app — the new resources are live.

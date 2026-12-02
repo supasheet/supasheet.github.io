@@ -63,7 +63,7 @@ REVOKE ALL ON FUNCTION demo.log_time_entry (uuid, uuid, supasheet.DURATION, bool
 FROM public, authenticated, service_role;
 
 GRANT EXECUTE ON FUNCTION demo.log_time_entry (uuid, uuid, supasheet.DURATION, boolean, text)
-TO "x-admin", "user";
+TO authenticated;
 ```
 
 <Callout type="info">
@@ -238,7 +238,7 @@ COMMENT ON FUNCTION demo.create_project_for_client (uuid, varchar, uuid, numeric
 REVOKE ALL ON FUNCTION demo.create_project_for_client (uuid, varchar, uuid, numeric, date)
 FROM public, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION demo.create_project_for_client (uuid, varchar, uuid, numeric, date)
-TO "x-admin", "user";
+TO authenticated;
 ```
 
 ### Parameterized report form (no writes)
@@ -291,7 +291,7 @@ COMMENT ON FUNCTION demo.preview_team_billables (uuid, uuid) IS '{
 }';
 
 REVOKE ALL ON FUNCTION demo.preview_team_billables (uuid, uuid) FROM public, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION demo.preview_team_billables (uuid, uuid) TO "x-admin", "user";
+GRANT EXECUTE ON FUNCTION demo.preview_team_billables (uuid, uuid) TO authenticated;
 ```
 
 ## Best Practices

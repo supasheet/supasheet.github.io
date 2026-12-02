@@ -184,9 +184,10 @@ LIMIT  50;
 End-users do **not** need a grant on either table — RLS lets them see their own deliveries through the user-scoped policies. Grant `SELECT` on the tables above only to admin roles that need to audit the full notification stream.
 
 ```sql
--- Grant admin visibility into all notifications (already granted to x-admin)
-grant select on table supasheet.notifications to "admin";
-grant select on table supasheet.user_notifications to "admin";
+-- Grant full notification visibility to a custom role
+-- (x-admin already has it)
+grant select on table supasheet.notifications to "manager";
+grant select on table supasheet.user_notifications to "manager";
 ```
 
 ## Best Practices

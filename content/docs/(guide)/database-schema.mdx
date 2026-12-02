@@ -114,7 +114,7 @@ COMMENT ON VIEW desk.task_status_pie IS '{
 }';
 
 REVOKE ALL ON desk.task_status_pie FROM authenticated, service_role;
-GRANT SELECT ON desk.task_status_pie TO "user";
+GRANT SELECT ON desk.task_status_pie TO authenticated;
 
 -- Required after creating the view and setting its comment
 select supasheet.refresh_metadata();

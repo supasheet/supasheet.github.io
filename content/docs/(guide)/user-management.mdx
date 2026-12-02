@@ -7,7 +7,30 @@ import { Callout } from 'fumadocs-ui/components/callout';
 
 ## Overview
 
-Supasheet provides a complete user management system on top of Supabase Auth. Sign-up creates a profile row automatically, profile updates flow between `auth.users` and `supasheet.users`, and admin operations (create / invite / update / delete) are wired through dedicated Edge Functions that call the Supabase Admin API.
+Supasheet provides a complete user management system on top of Supabase Auth. Public sign-ups are off by default — an `x-admin` creates or invites users ([Sign-ups](#sign-ups)). Every new auth user gets a profile row automatically, profile updates flow between `auth.users` and `supasheet.users`, and admin operations (create / invite / update / delete) are wired through dedicated Edge Functions that call the Supabase Admin API.
+
+## Sign-ups
+
+Supasheet ships with **public sign-ups disabled**. Most access is granted to Supabase's `authenticated` role (see [Authorization](/authorization#built-in-roles)), so an open sign-up page would hand that access to anyone who registers. Instead, users exist only when an `x-admin` creates or invites them from **Core → Users**.
+
+- **Self-hosted**: `supabase/config.toml` sets `enable_signup = false` under both `[auth]` and `[auth.email]`. For a hosted Supabase project, turn off **Allow new users to sign up** in the dashboard (Authentication → Sign In / Providers).
+- **Managed**: the installer disables sign-ups by default; untick **Disable public sign-ups** in the install dialog if the project's own app needs open registration.
+- **The app follows Supabase**: it reads `/auth/v1/settings` and hides the sign-up link, showing "Sign-ups are closed" on `/auth/sign-up`, while sign-ups are disabled. Supabase Auth enforces it server-side for email, OTP, magic link, and OAuth.
+
+**The first admin.** With sign-ups off, create the first user yourself:
+
+- Locally, `supabase db reset` seeds `superadmin@supasheet.app` with the `x-admin` role.
+- On a hosted project, add a user in the Supabase dashboard (Authentication → Users → **Add user**, with **Auto Confirm User**), then make them an admin:
+
+```sql
+update auth.users
+set raw_app_meta_data = coalesce(raw_app_meta_data, '{}'::jsonb) || '{"role": "x-admin"}'
+where email = 'you@example.com';
+```
+
+From then on, that admin creates and invites everyone else from the app.
+
+**Opening sign-ups is your call.** Set `enable_signup = true` (or flip the dashboard toggle) if you really want public registration — for example, a customer-facing app on the same project. Everyone who registers then runs as `authenticated`, so keep anything they must not see on `x-admin` or a [custom role](/authorization#adding-custom-roles), and turn on email confirmations.
 
 ## The `supasheet.users` Table
 
@@ -111,18 +134,17 @@ There's no separate Core section for role assignment or for permissions — both
 
 ```ts
 // supabase/functions/admin-set-user-role/index.ts
-const KNOWN_ROLES = ["x-admin", "admin", "user"] as const
-// ...
 const denied = await requireRole(req.headers.get("Authorization"), "x-admin")
 if (denied) return denied
 
+// role must be one of supasheet.get_roles() (x-admin + custom roles), or null
 await adminClient.auth.admin.updateUserById(userId, { app_metadata: { role } })
 ```
 
 A user can never change their own role through this path — the function explicitly rejects `callerId === userId`. Assigning a role fires a notification to that user (`trg_user_role_changed_notify`, a trigger on `auth.users` watching for `raw_app_meta_data` changes).
 
 <Callout type="info">
-The picker in `admin-set-user-role` only offers the three built-in roles (`x-admin`/`admin`/`user`). If you've added a [custom role](/authorization#adding-custom-roles), assign it directly with SQL — `update auth.users set raw_app_meta_data = raw_app_meta_data || jsonb_build_object('role', 'your_role') where id = ...` — or extend `KNOWN_ROLES` and the picker's options to include it.
+The picker lists `x-admin` and any [custom roles](/authorization#adding-custom-roles) you've created (via `supasheet.get_roles()`). Choosing **None** clears the role, and the user runs as plain `authenticated` — which is all most users need, since `authenticated` holds whatever you've granted to every signed-in user.
 </Callout>
 
 Granting *what* a role can do, on the other hand, is a pure SQL/migration concern now — there's no runtime UI for it, because there's no permissions table left to edit. Add or change a role's access with `GRANT`/`REVOKE` in a migration, exactly as shown in [Authorization](/authorization).
