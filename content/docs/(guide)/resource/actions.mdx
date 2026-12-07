@@ -7,7 +7,7 @@ import { Callout } from 'fumadocs-ui/components/callout';
 
 ## Overview
 
-Row actions let you attach custom business operations — beyond the built-in Create / Edit / Delete — to a resource's records: cancelling an order, publishing a post, duplicating a task, bumping a priority. Each action is just a **SQL function tagged with `{"type": "action"}`** in its comment. Supasheet discovers it automatically and renders it as a button or dropdown item wherever that record appears — the sheet/table row, related-table rows on a parent's detail page, and the detail page header.
+Row actions let you attach custom business operations — beyond the built-in Create / Edit / Delete — to a resource's records: cancelling an order, publishing a post, duplicating a task, bumping a priority. Each action is just a **SQL function tagged with `{"type": "action"}`** in its comment. Supasheet discovers it automatically and renders it as a button or dropdown item on that record — in the header of its detail page (and of a singleton resource's single-record page), and on its row in the related-records tables on a parent's detail page.
 
 There's no separate permissions field for actions — visibility is driven entirely by whether the current role has `EXECUTE` on the function, the same `GRANT`-based model used everywhere else in Supasheet.
 
@@ -16,7 +16,7 @@ There's no separate permissions field for actions — visibility is driven entir
 1. Write a `plpgsql` or `sql` function that performs the operation. Its first argument is typically the record's primary key.
 2. Tag the function with a JSON comment: `type: "action"`, `resource: "<table_or_view_name>"`, plus a display `name` and any optional fields below.
 3. `REVOKE ALL` on the function, then `GRANT EXECUTE` directly to the roles that should be able to run it.
-4. Supasheet lists the action on every row of that resource for any user whose role can execute the function — nothing else to wire up.
+4. Supasheet lists the action on every record of that resource for any user whose role can execute the function — nothing else to wire up.
 
 ```sql
 CREATE OR REPLACE FUNCTION demo.cancel_project (p_id uuid, p_reason text DEFAULT NULL)
@@ -152,13 +152,15 @@ Set `confirm` to require an explicit confirmation step before the function runs 
 
 ## Feedback & Refresh
 
-- On success, Supasheet shows `success_message` as a toast (or `"<name> succeeded"` if omitted) and invalidates the resource's cached data so the table/detail page refetches immediately.
+- On success, Supasheet shows `success_message` as a toast (or `"<name> succeeded"` if omitted) and invalidates the resource's cached data so the grid/detail page refetches immediately.
 - On failure, the toast shows the error message the function raised (e.g. via `RAISE EXCEPTION`), or `"Failed to run <name>"` if the error has no message.
 
 ## Where Actions Appear
 
-- **Table / foreign-table rows** — a compact "⋯" icon button that appears on row hover.
-- **Detail page header** — a labeled "Actions" dropdown; collapses to a single plain button when there's exactly one visible non-picker action.
+- **Detail page header** (and the single-record page of a singleton resource) — a labeled "Actions" dropdown; collapses to a single plain button when there's exactly one visible non-picker action.
+- **Related-records tables on a parent's detail page** — a compact "⋯" icon button that appears on row hover.
+
+Actions are not shown in the resource's grid view or its other top-level views (kanban, calendar, gallery, list, tree, gantt) — open the record's detail page to run one.
 
 ## Permissions
 

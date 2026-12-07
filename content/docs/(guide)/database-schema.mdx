@@ -95,6 +95,10 @@ Dashboards, charts, reports, and templates are not separate tables — they are 
 | `report` | `supasheet.get_reports(p_schema)` | [Reports](/reports) |
 | `template` | `supasheet.get_templates(p_schema)` | [Templates](/templates) |
 
+Charts and dashboard widgets are discovered per schema only — they have no `resource` key, and every chart/widget in a schema shows on that schema's Charts / Dashboard page.
+
+Row actions and custom forms follow the same `type`-tagged pattern, but on **functions** rather than views: `supasheet.get_actions(p_schema, p_resource)` returns a resource's `"type": "action"` functions ([Row Actions](/resource/actions)), and `supasheet.get_forms(p_schema)` returns every `"type": "form"` function in a schema ([Custom Forms](/resource/forms)). Each of these discovery functions also takes an optional trailing `p_caller` role (default: the current user) and only returns what that role can access.
+
 ### Example
 
 ```sql

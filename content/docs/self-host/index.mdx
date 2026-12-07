@@ -21,7 +21,7 @@ Self-hosting Supasheet gives you complete control:
 | Routing | TanStack Router (file-based, type-safe) |
 | Data fetching | TanStack Query 5 |
 | Forms | TanStack Form |
-| Tables | TanStack Table 8 + `react-data-grid` |
+| Tables | TanStack Table 9 (Dice UI data table) + `react-data-grid` |
 | Styling | Tailwind CSS 4 |
 | UI | shadcn/ui (Base UI variant) |
 | Icons | Lucide React |
@@ -40,31 +40,31 @@ supasheet/
 │   ├── routes/                 # TanStack Router file-based pages
 │   │   ├── __root.tsx          # Root layout & context
 │   │   ├── index.tsx           # Entry redirect
-│   │   ├── init.tsx            # Multi-project init flow (localStorage credentials)
 │   │   ├── auth/               # Sign-in, sign-up, MFA, password reset
 │   │   ├── account/            # Profile, security, identities, roles & permissions
 │   │   ├── core/               # Users, audit_logs, notifications
 │   │   ├── storage/            # File browser per bucket
-│   │   └── $schema/            # Dynamic schema: resource, dashboard, chart, report, template, sql-editor
+│   │   └── $schema/            # Dynamic schema: overview, resource, form, dashboard, chart, report, template
 │   ├── components/             # Feature modules
-│   │   ├── ui/                 # shadcn/ui primitives
+│   │   ├── ui/                 # shadcn/ui primitives (data-grid.tsx re-exports react-data-grid)
 │   │   ├── layouts/            # App shell, sidebar, header, notifications
-│   │   ├── resource/           # CRUD: forms, cells, fields, detail, sheets, comments, audit, list/tree
-│   │   ├── data-table/         # TanStack Table wrapper
-│   │   ├── data-grid/          # react-data-grid wrapper
+│   │   ├── resource/           # CRUD: grid (react-data-grid), forms, cells, fields, detail, sheets, comments, audit, list/tree
+│   │   ├── data-table/         # Dice UI data table (TanStack Table v9), toolbars, selection bar
+│   │   ├── form/               # Schema-level custom forms
+│   │   ├── reui/               # Kanban, calendar, gantt, tree, timeline primitives
 │   │   ├── chart/              # Recharts widgets (area, bar, line, pie, radar)
 │   │   ├── dashboard/          # Dashboard widget renderers
 │   │   ├── report/             # Report tables
 │   │   ├── editor/             # Lexical rich-text editor
 │   │   ├── template/           # Template selector & apply dialog
 │   │   ├── storage/            # File browser, upload, rename
-│   │   └── users/              # Admin users UI
+│   │   ├── users/              # Admin users UI
+│   │   └── account/ auth/ audit-logs/ ai/ shared/ misc/  # Account & auth pages, audit log table, AI query bar, shared bits
 │   ├── hooks/                  # Permissions, user, data-table, mobile, etc.
 │   ├── lib/                    # Utilities + types
 │   │   ├── supabase/           # Client + per-domain data functions
 │   │   ├── database-meta.types.ts  # TableMetadata, ColumnMetadata, view types
 │   │   └── database.types.ts   # GENERATED — supabase gen types
-│   ├── integrations/           # TanStack Query provider/devtools
 │   └── config/                 # Constants (METADATA_COLUMNS, filter operators, …)
 ├── supabase/
 │   ├── migrations/             # Ordered SQL (meta, users, roles, audit, storage, notifications, templates, comments…)

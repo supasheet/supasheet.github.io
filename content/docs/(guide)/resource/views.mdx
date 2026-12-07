@@ -1,6 +1,6 @@
 ---
 title: Views
-description: Seven visualization types for your data — Sheet, Kanban, Calendar, Gallery, List, Tree, and Gantt
+description: Seven visualization types for your data — Grid, Kanban, Calendar, Gallery, List, Tree, and Gantt
 ---
 
 import { Callout } from 'fumadocs-ui/components/callout';
@@ -11,7 +11,7 @@ Every resource in Supasheet can be rendered through seven different view types. 
 
 | View | Best for | Required hints |
 |------|----------|----------------|
-| **Sheet** | Default spreadsheet view of all columns | None (always available) |
+| **Grid** | Default spreadsheet-style view of all columns, with in-cell editing | None (built in, always available) |
 | **Kanban** | Items grouped by status / category | `group`, `title`, optional `description`, `badge`, `date`, `read_only` |
 | **Calendar** | Time-based data with a start (and optional end) date | `title`, `start_date`, optional `end_date`, `badge`, `read_only` |
 | **Gallery** | Card-style display with cover images | `cover`, `title`, optional `description`, `badge` |
@@ -48,24 +48,16 @@ $$;
 ```
 
 <Callout type="info">
-The **Sheet** view is always available. You only need to declare it in `views` if you want to label it differently or change its position relative to the other views.
+The built-in **Grid View** is always available and is never declared in `views` — `views` only lists the alternate view types below. The view switcher always shows the Grid View first, followed by your declared views.
 </Callout>
 
 ## View Types
 
-### Sheet
+### Grid
 
-The default tabular view. Renders every column, supports sorting, filtering, pagination, column reordering, and inline editing via the side sheet.
+The built-in default view, served at `/$schema/resource/$resource/grid`. A spreadsheet-style grid that renders every column, with a frozen first column holding a row checkbox and a link to the record's detail page (when the table has a primary key). It supports sorting, filtering, pagination, column resizing and hiding, row selection with bulk export/delete, and **in-cell editing**: users with `UPDATE` privilege on a table can double-click a cell (or press Enter) to edit it, and booleans and ratings toggle with a single click. Each edit saves immediately. Views are read-only in the grid.
 
-```sql
-COMMENT ON TABLE invoices IS '{
-  "icon": "FileText",
-  "primary_view": "sheet",
-  "views": [
-    {"id": "sheet", "name": "All Invoices", "type": "sheet"}
-  ]
-}';
-```
+No configuration is needed — a resource without `primary_view` opens here. See [Grid View Features](/resource/basic#grid-view-features) for the full behavior, including which column types are editable.
 
 ### Kanban
 
@@ -243,17 +235,17 @@ Rows without both a `start_date` and `end_date` value are skipped — every reco
 {
   "primary_view": "kanban",
   "views": [
-    {"id": "kanban", "type": "kanban", ...},
-    {"id": "sheet",  "type": "sheet"}
+    {"id": "kanban",  "type": "kanban", ...},
+    {"id": "gallery", "type": "gallery", ...}
   ]
 }
 ```
 
-If `primary_view` is omitted, the resource opens in the standard sheet view.
+If `primary_view` is omitted, the resource opens in the built-in Grid View. There's no `id` for the Grid View itself — `primary_view` can only name one of the `views` entries. Opening the resource's root URL (`/$schema/resource/$resource`) redirects straight to this default view (or to the single record, for a [singleton](#singleton-resources)).
 
 ## Inline Editing (Side Sheets)
 
-Every view supports an inline editor that slides in from the side. When a user clicks a card (Kanban, Gallery, List, Calendar, Gantt), opens a row in the sheet, or expands a node in the tree, the editor opens in-place — you don't need to navigate to a separate detail page.
+Every view supports an inline editor that slides in from the side. When a user clicks a card (Kanban, Gallery, List, Calendar, Gantt), opens a row from the grid, or expands a node in the tree, the editor opens in-place — you don't need to navigate to a separate detail page.
 
 Inline editing uses the field sections defined in the [metadata `fields.sections`](/resource/metadata) configuration.
 
@@ -281,7 +273,7 @@ COMMENT ON TABLE blog.blog_settings IS '{
 
 Junction / detail tables (e.g. `order_items`, `purchase_order_items`) are rendered inside their parent record's detail page automatically, based on the foreign-key relationship — no metadata flag required. Rows inside that tab always open in an inline slide-over ("sheet") rather than navigating to a separate page.
 
-`inline_form: true` is a related but separate opt-in: it makes the table's *own* standalone views (table/grid/kanban/etc.) use the same sheet overlay too, for the case where the table is ever browsed directly instead of through its parent's tab. Combine it with `"display": "none"` to also hide the table from the schema's resource list — the two settings are independent, but commonly paired for junction/line-item tables:
+`inline_form: true` is a related but separate opt-in: it makes the table's *own* standalone views (grid/kanban/etc.) use the same sheet overlay too, for the case where the table is ever browsed directly instead of through its parent's tab. Combine it with `"display": "none"` to also hide the table from the schema's resource list — the two settings are independent, but commonly paired for junction/line-item tables:
 
 ```sql
 COMMENT ON TABLE store.order_items IS '{

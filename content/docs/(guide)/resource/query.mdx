@@ -296,7 +296,7 @@ COMMENT ON TABLE tasks IS '{
 
 `query.join` is a secondary, declarative layer — not the thing that makes two tables joinable in the first place. The real join always comes from a foreign key you define in SQL (`REFERENCES`), which is what lets PostgREST embed the related table at all (`?select=*,related_table!fk_column(cols)`). Once that relationship exists, Supasheet already surfaces it elsewhere automatically and independent of any metadata — FK columns render as searchable select dropdowns in forms (see [Relations](/resource/basic#relations)), and related tables show up as their own tabs on the record detail page.
 
-What `query.join` controls is narrower: which of those already-possible embeds should be pulled into the resource's **list/sheet view** by default, and which specific columns to show from the related table, so users see them immediately without manually adding columns. Skip it and the relationship still exists and is still usable elsewhere — it just won't appear as extra columns in the default list view.
+What `query.join` controls is narrower: which of those already-possible embeds should be pulled into the resource's **grid view** by default, and which specific columns to show from the related table, so users see them immediately without manually adding columns. Skip it and the relationship still exists and is still usable elsewhere — it just won't appear as extra columns in the default grid view.
 
 ### Structure
 
@@ -545,6 +545,6 @@ COMMENT ON VIEW tasks_with_accounts IS '{
 
 ## Next Steps
 
-- **[Views](/resource/views)** - Configure seven view types (Sheet, Kanban, Calendar, Gallery, List, Tree, Gantt)
+- **[Views](/resource/views)** - Configure seven view types (Grid, Kanban, Calendar, Gallery, List, Tree, Gantt)
 - **[Basic Resources](/resource/basic)** - Learn about CRUD interfaces
 - **[Data Types](/resource/data-types)** - Use custom data types

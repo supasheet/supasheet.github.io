@@ -20,12 +20,14 @@ It follows a **SQL-first** philosophy: you define your data model and business l
 - **User Management** — Create, invite, update, and delete users via the Supabase Admin API
 - **Authorization (RBAC)** — Native Postgres roles and grants: Supabase's `anon` and `authenticated` plus Supasheet's `x-admin` cover most projects, with custom roles when you need a finer split; enforced with PostgreSQL Row Level Security
 - **Resource (CRUD)** — Auto-generated create / read / update / delete UIs for any table or view
-- **Seven View Types** — Sheet (table), Kanban, Calendar, Gallery, List, Tree, and Gantt, switchable per resource
+- **Seven View Types** — Grid (spreadsheet-style), Kanban, Calendar, Gallery, List, Tree, and Gantt, switchable per resource
 - **Form Sections** — Organize create/update forms into collapsible titled sections with per-mode field visibility
 - **Conditional Fields** — Field visibility, required state, and read-only state driven by other field values
 - **Lookups** — Auto-fill related fields and cascading dropdowns from a foreign key selection
 - **Filter Presets** — Saved, named filter shortcuts per resource
-- **Inline editing** — Side-sheet editor available on every view
+- **Inline editing** — Edit cells in place in the grid view (saved instantly), plus a side-sheet editor available on every view
+- **Custom Forms** — SQL functions rendered as full forms, listed on each schema's overview page
+- **Bulk actions** — Select rows in any table to export them, or delete them where you have permission
 - **Dashboards** — Widget-based dashboards driven by SQL views
 - **Charts** — Area, bar, line, pie, and radar charts powered by Recharts
 - **Reports** — Tabular reports built from SQL views
@@ -80,7 +82,7 @@ Read the [SQL-first philosophy](/sql-first-philosophy) to understand how Supashe
 - **Routing** — TanStack Router (file-based, type-safe)
 - **Data Fetching** — TanStack Query 5
 - **Forms** — TanStack Form
-- **Tables** — TanStack Table 8 + react-data-grid
+- **Tables** — TanStack Table 9 (Dice UI data table) + react-data-grid
 - **UI** — shadcn/ui (Base UI variant) + Tailwind CSS 4
 - **Rich Text** — Lexical
 - **Charts** — Recharts

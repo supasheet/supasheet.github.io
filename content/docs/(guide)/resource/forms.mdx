@@ -1,24 +1,26 @@
 ---
 title: Custom Forms
-description: A full multi-field form UI backed by a SQL function, listed on a resource's overview page
+description: A full multi-field form UI backed by a SQL function, listed in the Forms section of the schema overview
 ---
 
 import { Callout } from 'fumadocs-ui/components/callout';
 
 ## Overview
 
-Custom forms let you attach an operation that doesn't fit the built-in Create / Edit dialog to a resource: logging time against a task, kicking off a project for a client, generating invoice line items, previewing a computed report. Each form is just a **SQL function tagged with `{"type": "form"}`** in its comment. Supasheet discovers it automatically, lists it as a card on the target resource's overview page, and renders its arguments as a full form — sections, relation pickers, everything the standard create form supports.
+Custom forms let you ship an operation that doesn't fit the built-in Create / Edit dialog: logging time against a task, onboarding a client together with its first project, generating invoice line items, previewing a computed report. Each form is just a **SQL function tagged with `{"type": "form"}`** in its comment. Supasheet discovers it automatically, lists it as a card in the **Forms** section of the schema overview (`/$schema`), and renders its arguments as a full form — sections, relation pickers, everything the standard create form supports.
+
+Forms belong to a **schema**, not to a table. Because a form isn't tied to any resource, it's a good fit for operations that span several tables (`demo.onboard_client` creates a client and its first project in one transaction) and for parameterized reads across the whole module (`demo.preview_team_billables`).
 
 <Callout type="info">
-Forms are not tied to a specific row — they're not [row actions](/resource/actions). A row action auto-fills its arguments from one record and renders as a button on that row. A form is not bound to any record: it opens its own page from the resource's overview, and every argument is entered (or picked) by the user. Reach for a form when the operation needs more than one or two free-choice arguments, or picks a record unrelated to "the current row".
+Forms are not tied to a specific row — they're not [row actions](/resource/actions). A row action auto-fills its arguments from one record and renders as a button on that record. A form is not bound to any record: it opens its own page from the schema overview, and every argument is entered (or picked) by the user. Reach for a form when the operation needs more than one or two free-choice arguments, picks records unrelated to "the current row", or touches more than one table.
 </Callout>
 
 ## How It Works
 
 1. Write a function that performs the operation (or a pure read — forms don't have to write anything).
-2. Tag it with a JSON comment: `type: "form"`, `resource: "<table_or_view_name>"`, a display `name`, and a `fields` block describing sections/relations.
+2. Tag it with a JSON comment: `type: "form"`, a display `name`, and optionally a `description`, `success_message` and a `fields` block describing sections/relations. There is no `resource` key — a form is discovered by its schema alone.
 3. `REVOKE ALL` on the function, then `GRANT EXECUTE` directly to the roles that should see it.
-4. Supasheet lists the form as a card on `resource`'s overview page (`/$schema/resource/$resource`) for any user whose role can execute the function, and serves it at `/$schema/resource/$resource/form/$function_name`.
+4. Supasheet lists the form as a card in the **Forms** section of the schema overview (`/$schema`) for any user whose role can execute the function, and serves it at `/$schema/form/$function_name`.
 
 ```sql
 CREATE OR REPLACE FUNCTION demo.log_time_entry (
@@ -42,7 +44,6 @@ $$;
 
 COMMENT ON FUNCTION demo.log_time_entry (uuid, uuid, supasheet.DURATION, boolean, text) IS '{
   "type": "form",
-  "resource": "tasks",
   "name": "Log time",
   "description": "Record time spent on a task without leaving the board.",
   "icon": "Clock",
@@ -63,7 +64,9 @@ REVOKE ALL ON FUNCTION demo.log_time_entry (uuid, uuid, supasheet.DURATION, bool
 FROM public, authenticated, service_role;
 
 GRANT EXECUTE ON FUNCTION demo.log_time_entry (uuid, uuid, supasheet.DURATION, boolean, text)
-TO authenticated;
+TO authenticated; -- or only "x-admin" / a custom role to restrict who sees the form
+
+SELECT supasheet.refresh_metadata();
 ```
 
 <Callout type="info">
@@ -75,9 +78,8 @@ Use `SECURITY INVOKER` (the default recommendation across Supasheet) so the func
 ```typescript
 type FormMeta = {
   type: "form"
-  resource: string           // table/view name whose overview page lists this form
   name: string                // Card title / form heading
-  description?: string        // Card subtitle / helper text under the form title
+  description?: string        // Card subtitle on the schema overview / helper text under the form title
   icon?: string                // Lucide icon
   success_message?: string
   fields?: {
@@ -85,7 +87,7 @@ type FormMeta = {
     behavior?: Record<string, FieldBehavior>  // same shape as column comment `behavior` — see Metadata
     lookups?: Record<string, LookupConfig>    // same shape as column comment `lookups` — see Metadata
     relations?: Record<string, {
-      schema?: string          // defaults to `resource`'s schema
+      schema?: string          // defaults to the function's own schema
       table: string
       column?: string          // defaults to "id"
       display: string[]        // columns shown in the picker
@@ -94,9 +96,11 @@ type FormMeta = {
 }
 ```
 
-`resource` must match the table/view name exactly — it does not need to match the schema the function itself lives in, so a form in one schema can be listed on a resource in another.
+Since the card sits on the schema overview rather than next to any particular record, write `description` so it reads well there ("for a client", not "for this client").
 
 ## Argument Naming
+
+Only the function's **input** arguments (`IN`, `INOUT`, `VARIADIC`) become form fields. `OUT` parameters and `RETURNS TABLE (...)` columns describe the result and never appear on the form.
 
 Parameters are matched to field config by stripping a leading `p_`, the same convention used everywhere else in Supasheet (row actions, form fields): `p_task_id` → field key `task_id`, default label "Task id" unless you override it. Any parameter without a SQL `DEFAULT` is required in the rendered form.
 
@@ -110,7 +114,7 @@ Parameters are matched to field config by stripping a leading `p_`, the same con
 }
 ```
 
-This renders `p_task_id` as a picker over `tasks`, searchable/displayed by `title` and `status`, submitting the matched row's `id`.
+This renders `p_task_id` as a picker over `tasks` (in the function's own schema, since `schema` is omitted), searchable/displayed by `title` and `status`, submitting the matched row's `id`.
 
 ## Sections, Behavior & Lookups
 
@@ -118,13 +122,13 @@ This renders `p_task_id` as a picker over `tasks`, searchable/displayed by `titl
 
 ## Result Rendering
 
-What happens after a successful submit depends on what the function returns:
+After any successful submit, Supasheet toasts `success_message` and refreshes all resource data in the schema (a form may have written to any table). What happens next depends on what the function returns:
 
 | Return shape | UI behavior |
 |---|---|
-| `void` / nothing object-shaped | Toasts `success_message`, navigates back to the resource |
-| A single row (table row type or `OUT` parameters) | Toasts, then renders the returned record as a detail card in place |
-| `SETOF <row>` / `TABLE(...)` | Toasts, then renders the returned rows as a table in place |
+| `void` / nothing object-shaped | The form stays open and resets for the next entry |
+| A single row (table row type or `OUT` parameters) | Renders the returned record as a detail card in place |
+| `SETOF <row>` / `TABLE(...)` | Renders the returned rows as a table in place |
 
 This lets the same feature cover three different use cases: fire-and-forget writes, "create and show me the result" writes, and pure parameterized reads/previews that write nothing at all.
 
@@ -146,40 +150,97 @@ $$;
 
 ## Feedback & Refresh
 
-- On success, Supasheet shows `success_message` as a toast (or `"<name> submitted"` if omitted) and invalidates the resource's cached data so any table/detail view reflects new rows immediately.
+- On success, Supasheet shows `success_message` as a toast (or `"<name> submitted"` if omitted) and invalidates the cached data of every resource in the form's schema, so any grid/detail view reflects new rows immediately — whichever tables the function touched.
 - On failure, the toast shows the error the function raised (`RAISE EXCEPTION`), or `"Failed to submit <name>"` if the error has no message.
+- **Cancel** returns to the schema overview.
 
 ## Where Forms Appear
 
-Forms appear as cards on the tagged resource's overview page (`/$schema/resource/$resource`), alongside dashboard widget and chart cards and any configured links. Submitting one opens `/$schema/resource/$resource/form/$function_name`.
+Forms are listed **only** in the **Forms** section of the schema overview (`/$schema`), above the Resources list, sorted by `name`. When a schema has more than six forms, the rest collapse behind a **Show all** toggle. There is no forms list page and no sidebar entry. Clicking a card opens `/$schema/form/$function_name`.
+
+A schema with no form the current user can run shows no Forms section at all.
 
 ## Permissions
 
 | Action | Required permission |
 |--------|---------------------|
-| See a form card on a resource's overview page | `EXECUTE` on the tagged function |
+| See a form card on the schema overview | `EXECUTE` on the tagged function |
 | Submit the form | Same `EXECUTE` grant, plus whatever RLS policies the function's own reads/writes are subject to (respected as usual under `SECURITY INVOKER`) |
 
-Grant `EXECUTE` narrowly — `REVOKE ALL` first, then grant only to the roles that should see the form, the same pattern used for tables and row actions.
+Grant `EXECUTE` narrowly — `REVOKE ALL` first, then grant only to the roles that should see the form, the same pattern used for tables and row actions. Visibility is driven entirely by `has_function_privilege`; there's no separate permission flag.
 
 ## Discovery Functions
 
 Behind the scenes, the UI calls two RPCs:
 
 ```sql
-SELECT * FROM supasheet.get_forms('demo', 'tasks');
--- Every function in schema `demo` with "type": "form" and "resource": "tasks"
+SELECT * FROM supasheet.get_forms('demo');
+-- Every function in schema `demo` with "type": "form"
 -- that the current user can EXECUTE.
 
 SELECT * FROM supasheet.get_form_fields('demo', 'log_time_entry');
--- Introspects the function's own arguments (name, type, default, nullability,
+-- Introspects the function's input arguments (name, type, default, nullability,
 -- enum labels) as if they were table columns, so the same field-rendering
 -- code used for tables can render them.
 ```
 
-Both are defined in `supabase/migrations/99999999999999_meta.sql`.
+Both are defined in `supabase/migrations/99999999999999_meta.sql`. `get_forms(p_schema, p_caller)` takes an optional second argument naming the role to check privileges for; it defaults to the current user.
 
 ## Practical Examples
+
+### Multi-table form
+
+`demo.onboard_client` creates a client and its first project in one transaction. Its `OUT` parameters make the UI render the created records as a detail card.
+
+```sql
+CREATE OR REPLACE FUNCTION demo.onboard_client (
+  p_client_name varchar,
+  p_project_name varchar,
+  p_industry varchar DEFAULT NULL,
+  p_email supasheet.EMAIL DEFAULT NULL,
+  p_owner_id uuid DEFAULT NULL,
+  p_budget numeric DEFAULT NULL,
+  p_due_date date DEFAULT NULL,
+  OUT client_id uuid,
+  OUT client_name varchar,
+  OUT project_id uuid,
+  OUT project_name varchar,
+  OUT project_status demo.project_status
+) LANGUAGE plpgsql SECURITY INVOKER
+SET search_path = '' AS $$
+BEGIN
+  INSERT INTO demo.clients (name, industry, email, status)
+  VALUES (p_client_name, p_industry, p_email, 'active')
+  RETURNING id, name INTO client_id, client_name;
+
+  INSERT INTO demo.projects (client_id, name, owner_id, budget, due_date)
+  VALUES (client_id, p_project_name, p_owner_id, p_budget, p_due_date)
+  RETURNING id, name, status INTO project_id, project_name, project_status;
+END;
+$$;
+
+COMMENT ON FUNCTION demo.onboard_client (varchar, varchar, varchar, supasheet.EMAIL, uuid, numeric, date) IS '{
+  "type": "form",
+  "name": "Onboard client",
+  "description": "Create a client and its first project in one step.",
+  "icon": "Rocket",
+  "success_message": "Client onboarded",
+  "fields": {
+    "sections": [
+      {"id": "client", "title": "Client", "fields": ["p_client_name", "p_industry", "p_email"]},
+      {"id": "project", "title": "First project", "fields": ["p_project_name", "p_owner_id", "p_budget", "p_due_date"]}
+    ],
+    "relations": {
+      "p_owner_id": {"table": "team_members", "column": "id", "display": ["name"]}
+    }
+  }
+}';
+
+REVOKE ALL ON FUNCTION demo.onboard_client (varchar, varchar, varchar, supasheet.EMAIL, uuid, numeric, date)
+FROM public, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION demo.onboard_client (varchar, varchar, varchar, supasheet.EMAIL, uuid, numeric, date)
+TO authenticated;
+```
 
 ### Create-and-show-result form
 
@@ -218,9 +279,8 @@ $$;
 
 COMMENT ON FUNCTION demo.create_project_for_client (uuid, varchar, uuid, numeric, date) IS '{
   "type": "form",
-  "resource": "clients",
   "name": "Start a project",
-  "description": "Kick off a new project for this client and view the created record.",
+  "description": "Kick off a new project for a client and view the created record.",
   "icon": "FolderPlus",
   "success_message": "Project created",
   "fields": {
@@ -240,6 +300,8 @@ FROM public, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION demo.create_project_for_client (uuid, varchar, uuid, numeric, date)
 TO authenticated;
 ```
+
+Only the five `p_*` input arguments appear on this form; the `OUT` parameters shape the detail card shown after submit.
 
 ### Parameterized report form (no writes)
 
@@ -276,7 +338,6 @@ $$;
 
 COMMENT ON FUNCTION demo.preview_team_billables (uuid, uuid) IS '{
   "type": "form",
-  "resource": "projects",
   "name": "Preview team billables",
   "description": "Estimate billable cost per team member from logged time, without creating an invoice.",
   "icon": "Calculator",
@@ -300,12 +361,14 @@ GRANT EXECUTE ON FUNCTION demo.preview_team_billables (uuid, uuid) TO authentica
 - **Give every optional parameter a SQL `DEFAULT`.** Anything without one becomes a required field in the form.
 - **Use `fields.relations` for any parameter that references another table**, even if there's no real foreign key backing it — otherwise it renders as a raw UUID input.
 - **Keep functions `SECURITY INVOKER`.** RLS on the tables the function touches should still gate what it can actually read or change.
+- **Keep each function focused on one operation** and validate with `RAISE EXCEPTION` (surfaced as an error toast) rather than silently doing nothing.
 - **It's fine for a form to write nothing.** A pure `SELECT`-only function is a valid way to ship an ad hoc, parameterized report UI without building a full report view.
 - **Grant narrowly.** `REVOKE ALL` first, then `GRANT EXECUTE` only to the specific roles the form is meant for.
+- **End the migration with `SELECT supasheet.refresh_metadata();`** like any other schema change.
 
 ## Next Steps
 
-- **[Row Actions](/resource/actions)** — The same `type`-tagged, function-driven pattern, applied per-row instead of resource-wide
+- **[Row Actions](/resource/actions)** — The same `type`-tagged, function-driven pattern, applied per-row instead of schema-wide
 - **[Metadata](/resource/metadata)** — `FieldSection`, `FieldBehavior`, `LookupConfig` shapes reused by `fields.sections`/`behavior`/`lookups`
 - **[Templates](/templates)** — Another `type`-tagged, function/view-driven feature, for bulk row creation instead of an ad hoc form
 - **[Authorization](/authorization)** — How roles and grants work across Supasheet

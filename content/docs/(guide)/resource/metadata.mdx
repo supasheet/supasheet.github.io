@@ -34,6 +34,7 @@ type TableMetadata = {
   primary_view?: string
   views?: ViewLayout[]              // Kanban | Calendar | Gallery | List | Tree
   filter_presets?: FilterPreset[]
+  links?: { id: string; name: string; url: string; icon?: string; description?: string }[]
   fields?: {
     sections?: FieldSection[]
     metadata?: string[]
@@ -113,7 +114,7 @@ COMMENT ON TABLE blog.blog_settings IS '{
 
 Any table related to a parent via a foreign key automatically renders as a tab on the parent's detail page — no configuration needed. Rows inside a detail-page tab always open in an inline slide-over ("sheet") instead of navigating away, regardless of `inline_form`.
 
-`inline_form` only affects the table's *own* top-level views (its table/grid/kanban/calendar/gallery/list/tree/gantt pages, if it's ever browsed directly rather than through a parent's tab). When `true`, opening or creating a record there also uses the sheet overlay instead of the full detail page:
+`inline_form` only affects the table's *own* top-level views (its grid/kanban/calendar/gallery/list/tree/gantt pages, if it's ever browsed directly rather than through a parent's tab). When `true`, opening or creating a record there also uses the sheet overlay instead of the full detail page:
 
 ```sql
 COMMENT ON TABLE store.order_items IS '{
@@ -160,7 +161,24 @@ COMMENT ON TABLE desk.projects IS '{
 }';
 ```
 
-If `primary_view` is omitted, the default sheet view is shown.
+If `primary_view` is omitted, the built-in Grid View is shown. Opening the resource's root URL (`/$schema/resource/$resource`) redirects straight to this default view — there is no separate resource overview page.
+
+---
+
+## `links`
+
+Quick-link shortcuts listed under the resource's card on the schema overview (`/$schema`) — to an external dashboard or doc, or to another resource, report, or route in the app. A link's `description` shows as a tooltip.
+
+```sql
+COMMENT ON TABLE desk.tickets IS '{
+  "links": [
+    {"id": "docs", "name": "Runbook", "url": "https://wiki.example.com/support-runbook", "icon": "BookOpen"},
+    {"id": "billing", "name": "Billing Report", "url": "/demo/report/billing-summary", "description": "MRR and churn by plan"}
+  ]
+}';
+```
+
+A `url` starting with a scheme (e.g. `https://`) opens in a new tab; anything else (e.g. `/schema/resource/...`) is treated as an internal app route and navigated client-side.
 
 ---
 
@@ -450,12 +468,16 @@ COMMENT ON COLUMN store.products.sku IS '{
 ```
 
 <Callout type="info">
-`name` isn't just a form label — it now drives the column header everywhere the column appears: the data table, report tables, foreign-key display columns, and CSV export headers. Set it once here and it's consistent across the whole app.
+`name` isn't just a form label — it now drives the column header everywhere the column appears: the grid, report tables, foreign-key display columns, and CSV export headers. Set it once here and it's consistent across the whole app.
 </Callout>
 
 ### Default aggregate (`aggregate`)
 
-`aggregate` sets the default aggregate function shown in the sheet view's table footer for this column. It defaults to `"none"`; users can always change it per column at runtime from the footer selector.
+`aggregate` names a default aggregate function for this column. It defaults to `"none"`.
+
+<Callout type="warn">
+The key is still accepted and typed, but the grid view doesn't currently render a per-column aggregate footer, so setting it has no visible effect today.
+</Callout>
 
 ```sql
 COMMENT ON COLUMN store.invoices.total    IS '{"aggregate": "sum"}';
@@ -469,7 +491,7 @@ Not every function applies to every column type:
 - `min` / `max` — numeric-backed columns (numbers, `MONEY`, `PERCENTAGE`, `DURATION`, `RATING`) plus date, time, and timestamp columns
 - `sum` / `avg` — numeric-backed columns only
 
-Aggregates are computed client-side over the rows currently loaded in the table (the current page), not server-side over the whole table. See [Footer Aggregates](/resource/basic#footer-aggregates) for how the footer behaves.
+See [Aggregates](/resource/basic#aggregates).
 
 ### Enum columns
 

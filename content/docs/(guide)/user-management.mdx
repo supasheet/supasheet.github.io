@@ -13,7 +13,7 @@ Supasheet provides a complete user management system on top of Supabase Auth. Pu
 
 Supasheet ships with **public sign-ups disabled**. Most access is granted to Supabase's `authenticated` role (see [Authorization](/authorization#built-in-roles)), so an open sign-up page would hand that access to anyone who registers. Instead, users exist only when an `x-admin` creates or invites them from **Core → Users**.
 
-- **Self-hosted**: `supabase/config.toml` sets `enable_signup = false` under both `[auth]` and `[auth.email]`. For a hosted Supabase project, turn off **Allow new users to sign up** in the dashboard (Authentication → Sign In / Providers).
+- **Self-hosted**: `supabase/config.toml` sets `enable_signup = false` under `[auth]`, which blocks public sign-ups. Leave `[auth.email] enable_signup = true`: despite its name, that setting toggles the whole email provider (`GOTRUE_EXTERNAL_EMAIL_ENABLED`), so setting it to `false` would also disable email/password **sign-in**. For a hosted Supabase project, turn off **Allow new users to sign up** in the dashboard (Authentication → Sign In / Providers).
 - **Managed**: the installer disables sign-ups by default; untick **Disable public sign-ups** in the install dialog if the project's own app needs open registration.
 - **The app follows Supabase**: it reads `/auth/v1/settings` and hides the sign-up link, showing "Sign-ups are closed" on `/auth/sign-up`, while sign-ups are disabled. Supabase Auth enforces it server-side for email, OTP, magic link, and OAuth.
 
@@ -30,7 +30,7 @@ where email = 'you@example.com';
 
 From then on, that admin creates and invites everyone else from the app.
 
-**Opening sign-ups is your call.** Set `enable_signup = true` (or flip the dashboard toggle) if you really want public registration — for example, a customer-facing app on the same project. Everyone who registers then runs as `authenticated`, so keep anything they must not see on `x-admin` or a [custom role](/authorization#adding-custom-roles), and turn on email confirmations.
+**Opening sign-ups is your call.** Set `[auth] enable_signup = true` (or flip the dashboard toggle) if you really want public registration — for example, a customer-facing app on the same project. Everyone who registers then runs as `authenticated`, so keep anything they must not see on `x-admin` or a [custom role](/authorization#adding-custom-roles), and turn on email confirmations.
 
 ## The `supasheet.users` Table
 

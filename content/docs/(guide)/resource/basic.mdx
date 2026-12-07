@@ -27,55 +27,60 @@ CREATE TABLE products (
 
 Supasheet automatically provides:
 
-- **📋 Data Table** - With pagination, sorting, filtering
+- **📋 Grid View** - Spreadsheet-style grid with pagination, sorting, filtering, and in-cell editing
 - **➕ Create Form** - Auto-validated based on schema
 - **✏️ Edit Form** - Pre-populated with current values
 - **🗑️ Delete Action** - With confirmation dialog
 - **🎯 Filters** - Column-specific filters
 
-## Data Table Features
+## Grid View Features
+
+Every resource opens in the built-in **Grid View** (`/$schema/resource/$resource/grid`) unless its metadata sets a different [`primary_view`](/resource/views#choosing-the-default-view). It's a spreadsheet-style grid: the first column is frozen and holds a row checkbox plus a link icon that opens the record's detail page (shown when the table has a primary key).
 
 ### Pagination
 
 Automatically paginated with configurable page sizes:
-- 100 (default), 500, 1000 rows per page
+- 25 (default), 50, 100 rows per page — pick from **Rows per page** on the left of the pagination bar
+- **Page x of y** and the first/previous/next/last buttons sit on the right
 - Server-side pagination for performance
 
 ### Sorting
 
-Click any column header to sort:
-- Ascending/Descending
-- Multi-column sorting (hold Shift)
+Open a column's header menu to sort it ascending or descending (or clear its sort). Use the toolbar's **Sort** menu to sort by several columns at once.
 
 ### Filtering
 
 Available filter operators depend on the column's data type — text, number, date, boolean, select, multi-select, and UUID columns each get their own operator set (contains, is, is before/after, has any of, and so on). See **[Operators by Column Type](/resource/query#operators-by-column-type)** for the exact list per type.
 
-### Column Visibility
+### Columns
 
-Toggle which columns to display:
-- Hide/show columns
-- Reorder columns (drag & drop)
-- Persisted in local storage
+- Resize a column by dragging the edge of its header
+- Hide a column from its header menu, or show/hide any column from the toolbar's **View** menu
 
-### Footer Aggregates
+### Inline Cell Editing
 
-Every column in the sheet view gets an aggregate selector in the table footer. Pick a function and the result is shown next to it, computed client-side over the rows on the current page:
+Users with `UPDATE` privilege on a table (not a view) that has a primary key can edit cells directly in the grid:
 
-| Function | Available on | Notes |
-|----------|--------------|-------|
-| `count` | all columns | counts non-empty values |
-| `count_distinct` | all columns | counts unique non-empty values |
-| `min` / `max` | number, money, percentage, duration, rating, date, time, datetime | temporal columns show the earliest/latest value as a date |
-| `sum` / `avg` | number, money, percentage, duration, rating | averages are rounded to 2 decimal places |
+- **Double-click** a cell or press **Enter** to open its editor — a text or number input, a native date / datetime-local / time input, a dropdown for enum columns, or a searchable record picker for foreign keys (which honours the column's [`fields.lookups`](/resource/metadata#fieldslookups) `filter`/`fill`)
+- **Booleans** (checkbox) and **ratings** (stars) change with a single click
+- **Escape** cancels the edit
+- Each cell saves immediately with an optimistic update; if the save fails, the change is rolled back and the error is shown as a toast
 
-The default is `none` (no aggregate shown). Set a per-column default with the `aggregate` key in the column's comment JSON:
+Primary keys, disabled/generated columns, arrays, JSON, rich text, files and avatars stay read-only in the grid (edit them through the record form), and every column of a view is read-only.
 
-```sql
-COMMENT ON COLUMN store.invoices.total IS '{"aggregate": "sum"}';
-```
+### Selection & Bulk Actions
 
-Users can still change the function per column at runtime from the footer. See [Column-level Metadata](/resource/metadata#column-level-metadata) for the full comment schema.
+Tick rows with the checkboxes in the frozen first column (or the header checkbox to select the whole page). While rows are selected, the toolbar switches to selection mode:
+
+- **✕ N selected** — click to clear the selection
+- **Export** — exports only the selected rows
+- **Delete** — deletes the selected rows after a confirmation dialog (shown only if you have delete permission)
+
+The same selection toolbar is used by every table in the app — list and gallery views, related-records tables on detail pages, Users, and Audit Logs.
+
+### Aggregates
+
+The column comment's [`aggregate`](/resource/metadata#default-aggregate-aggregate) key is still accepted, but the grid view doesn't currently render a per-column aggregate footer, so it has no visible effect.
 
 ## Form Generation
 
@@ -212,7 +217,7 @@ FROM products p;
 
 ## Row Actions
 
-Every row has action buttons:
+Every record can be viewed, edited, and deleted. In the grid, the frozen first column's link icon opens the record's detail page, cells can be edited in place (see [Inline Cell Editing](#inline-cell-editing)), and deletes go through row selection (see [Selection & Bulk Actions](#selection--bulk-actions)).
 
 <Callout type="info">
 These are the built-in View / Edit / Delete actions every resource gets for free. You can also define your own custom, permission-gated actions (cancel, publish, duplicate, ...) as tagged SQL functions — see **[Row Actions (custom)](/resource/actions)**.
@@ -247,7 +252,7 @@ Confirms before deletion:
 
 Every resource supports **📤 CSV export** and **📥 CSV import** — no configuration needed.
 
-**Export** writes the currently visible columns to a CSV file, using each column's display `name` (see [Metadata](/resource/metadata)) as the header — not the raw database column name. You can export everything in the current view or just the selected rows.
+**Export** writes the currently visible columns to a CSV file, using each column's display `name` (see [Metadata](/resource/metadata)) as the header — not the raw database column name. The toolbar's **Export** button exports the rows in the current view; while rows are selected, the selection toolbar's **Export** exports only those rows. Besides CSV, you can also export as TSV or JSON.
 
 **Import** parses a CSV client-side, matches its header row against the table's columns by name, and inserts in batches of 500 rows at a time. Each value is coerced to the target column's type (numbers, booleans, dates, etc.) before insert, and unmatched columns in the CSV are ignored rather than rejected.
 
@@ -361,7 +366,7 @@ All three tables now have full CRUD interfaces!
 
 - **[Metadata](/resource/metadata)** - Configure icons, visibility, columns, and views
 - **[Query Configuration](/resource/query)** - Set default sorting and filters
-- **[Views](/resource/views)** - Multiple view types (Sheet, Kanban, Calendar, Gallery, List, Tree, Gantt)
+- **[Views](/resource/views)** - Multiple view types (Grid, Kanban, Calendar, Gallery, List, Tree, Gantt)
 - **[Row Actions](/resource/actions)** - Custom, permission-gated operations beyond CRUD
 - **[Custom Forms](/resource/forms)** - A full form UI backed by a SQL function, for operations beyond CRUD
 - **[Data Types](/resource/data-types)** - Use custom data types
