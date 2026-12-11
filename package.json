@@ -6,8 +6,7 @@
   "scripts": {
     "dev": "astro dev",
     "build": "astro build",
-    "preview": "wrangler dev",
-    "deploy": "astro build && wrangler deploy",
+    "preview": "astro preview",
     "typecheck": "astro sync && tsc --noEmit",
     "astro": "astro"
   },
@@ -30,7 +29,10 @@
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "tailwindcss": "^4.3.5",
-    "typescript": "^7.0.2",
-    "wrangler": "^4.173.1"
+    "typescript": "^7.0.2"
+  },
+  "packageManager": "pnpm@12.26.0",
+  "engines": {
+    "node": ">=22.12"
   }
 }

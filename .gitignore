@@ -4,12 +4,10 @@ node_modules/
 # build output
 dist/
 .astro/
-.wrangler/
 
 # env
 .env
 .env.*
-.dev.vars
 
 # misc
 .DS_Store

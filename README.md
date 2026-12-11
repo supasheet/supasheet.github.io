@@ -2,27 +2,25 @@
 
 Source for [docs.supasheet.app](https://docs.supasheet.app), the documentation for [Supasheet](https://github.com/supasheet/supasheet), a SQL-first application platform built on Supabase.
 
-Built with [Fumadocs](https://fumadocs.dev/docs/astro) on [Astro](https://astro.build), statically generated and served from Cloudflare Workers static assets. The theme uses the same tokens, font (Inter) and logo as the Supasheet app.
+Built with [Fumadocs](https://fumadocs.dev/docs/astro) on [Astro](https://astro.build), statically generated and hosted on GitHub Pages. The theme uses the same tokens, font (Inter) and logo as the Supasheet app.
 
 ## Development
 
-Requires Node.js 22+ and pnpm.
+Requires Node.js 22.12+ and pnpm 12.
 
 ```bash
 pnpm install
 pnpm dev        # http://localhost:4321
 pnpm build      # static output in dist/
-pnpm preview    # serve dist/ with wrangler, like production
+pnpm preview    # serve dist/ locally
 pnpm typecheck
 ```
 
 ## Deploy
 
-```bash
-pnpm run deploy
-```
+Every push to `main` runs `.github/workflows/deploy.yml`, which typechecks, builds and publishes `dist/` to GitHub Pages. It can also be run by hand from the Actions tab.
 
-Builds the site and runs `wrangler deploy`. `wrangler.jsonc` serves `dist/` as static assets on the `docs.supasheet.app` custom domain, with `404.html` for unknown paths.
+The custom domain `docs.supasheet.app` is set in the repository's **Settings → Pages**, with **Source** set to **GitHub Actions**. Unknown paths are served `404.html`.
 
 ## Content
 
