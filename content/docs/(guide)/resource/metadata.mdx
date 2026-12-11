@@ -14,7 +14,7 @@ COMMENT ON TABLE your_table  IS '{ ...table metadata... }';
 COMMENT ON COLUMN your_table.your_column IS '{ ...column metadata... }';
 ```
 
-All properties are optional. The full `TableMetadata` shape mirrors the TypeScript type defined in `src/lib/database-meta.types.ts`:
+All properties are optional. The full `TableMetadata` shape:
 
 ```typescript
 type TableMetadata = {
@@ -28,11 +28,11 @@ type TableMetadata = {
   query?: {
     sort?:   { id: string; desc: boolean }[]
     filter?: { id: string; value: string | string[]; operator: string }[]
-    join?:   { table: string; on: string; columns: string[] }[]
+    join?:   { table: string; on: string; alias?: string; columns: string[] }[]
     select?: string[]
   }
   primary_view?: string
-  views?: ViewLayout[]              // Kanban | Calendar | Gallery | List | Tree
+  views?: ViewLayout[]              // Kanban | Calendar | Gallery | List | Tree | Gantt
   filter_presets?: FilterPreset[]
   links?: { id: string; name: string; url: string; icon?: string; description?: string }[]
   fields?: {
@@ -51,19 +51,21 @@ type TableMetadata = {
 ```
 
 <Callout type="info">
-`FilterRule` (used in both `query.filter` and `filter_presets`) has no `variant` field — only `{ id, value, operator }`. The valid `operator` values depend on the target column's type; see [Query Configuration](/resource/query#operators-by-column-type) for the full list.
+`FilterRule` (used in both `query.filter` and `filter_presets`) has no `variant` field — only `{ id, value, operator }`. The two are interpreted differently: `query.filter` rules go straight to the database (see [Query Configuration](/resource/query#operators)), while `filter_presets` go through the filter panel (see [`filter_presets`](#filter_presets)).
 </Callout>
 
 ---
 
 ## `display`
 
-Controls whether the resource appears in the sidebar.
+Controls whether the resource is listed in the sidebar and on the schema overview. The default differs between tables and database views:
 
-| Value | Behaviour |
-|-------|-----------|
-| `"block"` (default) | Listed in the schema's resource sidebar |
-| `"none"` | Hidden from the sidebar — still reachable by direct URL, or automatically as a tab on a related parent's detail page (via foreign key, independent of `inline_form`) |
+| Resource | Listed when |
+|----------|-------------|
+| Table | Always, unless `"display": "none"` |
+| View / materialized view | Only with `"display": "block"` — a view without it (or with no comment at all) is not listed |
+
+A hidden resource is still reachable by direct URL, and a hidden table still appears automatically as a tab on a related parent's detail page (via foreign key, independent of `inline_form`).
 
 ```sql
 COMMENT ON TABLE supasheet.notifications IS '{"display": "none"}';
@@ -73,7 +75,7 @@ COMMENT ON TABLE supasheet.notifications IS '{"display": "none"}';
 
 ## `name` and `description`
 
-Override the default label and description shown in the sidebar, page header, and breadcrumbs.
+`name` overrides the default label (the formatted table name) in the sidebar, the schema overview card, and page breadcrumbs. `description` is shown on the resource's card on the schema overview and on its definition page.
 
 ```sql
 COMMENT ON TABLE blog.blog_settings IS '{
@@ -114,7 +116,7 @@ COMMENT ON TABLE blog.blog_settings IS '{
 
 Any table related to a parent via a foreign key automatically renders as a tab on the parent's detail page — no configuration needed. Rows inside a detail-page tab always open in an inline slide-over ("sheet") instead of navigating away, regardless of `inline_form`.
 
-`inline_form` only affects the table's *own* top-level views (its grid/kanban/calendar/gallery/list/tree/gantt pages, if it's ever browsed directly rather than through a parent's tab). When `true`, opening or creating a record there also uses the sheet overlay instead of the full detail page:
+`inline_form` only affects the table's *own* top-level pages, if it's ever browsed directly rather than through a parent's tab. When `true`, the **New record** button and opening a row from the grid or a list view use the sheet overlay instead of the full page. Kanban, gallery, calendar and gantt cards always open the detail page, and tree nodes always open a sheet, whatever this flag says:
 
 ```sql
 COMMENT ON TABLE store.order_items IS '{
@@ -130,7 +132,7 @@ COMMENT ON TABLE store.order_items IS '{
 
 ## `query`
 
-Default sorting, filtering, joins, and column selection applied when the resource first loads. See **[Query Configuration](/resource/query)** for the full reference.
+Default sorting, always-on filters, joins, and column selection for the query behind every view of the resource. See **[Query Configuration](/resource/query)** for the full reference.
 
 ```sql
 COMMENT ON TABLE desk.tasks IS '{
@@ -161,7 +163,7 @@ COMMENT ON TABLE desk.projects IS '{
 }';
 ```
 
-If `primary_view` is omitted, the built-in Grid View is shown. Opening the resource's root URL (`/$schema/resource/$resource`) redirects straight to this default view — there is no separate resource overview page.
+If `primary_view` is omitted or doesn't match any view's `id`, the built-in Grid View is shown. `grid` is reserved for the Grid View, so don't use it as a view `id`. Opening the resource's root URL (`/$schema/resource/$resource`) redirects straight to this default view — there is no separate resource overview page.
 
 ---
 
@@ -184,7 +186,7 @@ A `url` starting with a scheme (e.g. `https://`) opens in a new tab; anything el
 
 ## `fields.sections`
 
-Group fields into named sections on the detail / create / edit page. Sections control both layout and what fields are visible per form mode.
+Group fields into named sections on the full-page create form (`create` mode), edit form (`update` mode), and record detail page (`read` mode). Sections control both layout and what fields are visible per mode. Forms opened in a side sheet (see [`inline_form`](#inline_form)) don't use sections — they list every editable field.
 
 ```typescript
 type FieldSection = {
@@ -227,13 +229,19 @@ Pass an object instead of an array to show different fields per mode:
 }
 ```
 
-Any field not listed in any section is hidden from the form.
+A mode missing from the object gets no fields from that section.
+
+- Any field not listed in any section is hidden from the form (and from the detail page, in `read` mode). [`fields.metadata`](#fieldsmetadata) columns are shown in their own block on the detail page regardless.
+- A field listed in more than one section stays in the first one only.
+- Fields that can't be edited in the mode are skipped: identity and generated columns in `create`; primary keys and generated columns in `update`.
+- Sections left with no fields are dropped. If **no** section has any field for the current mode, Supasheet falls back to the default layout showing every field.
+- `collapsible: true` renders the section as a collapsible card that starts collapsed.
 
 ---
 
 ## `filter_presets`
 
-Pre-canned filter sets exposed as one-click chips above the table.
+Pre-canned filter sets, offered in a **Filter presets** dropdown in the toolbar of every view (alongside "All records"). Choosing a preset replaces the user's current filters with the preset's rules, combined with AND; the user can then edit them in the filter panel. `description` and `icon` are accepted but not displayed.
 
 ```typescript
 type FilterPreset = {
@@ -244,10 +252,22 @@ type FilterPreset = {
   filters: {
     id: string
     value: string | string[]
-    operator: string  // valid values depend on the column's type — see Query Configuration
+    operator: string  // eq, neq, lt, lte, gt, gte, like, ilike, is, in, not.ilike, not.is, not.in
   }[]
 }
 ```
+
+Preset rules are converted into filter-panel filters, so some operators behave differently from the same operator in [`query.filter`](/resource/query#operators):
+
+| Operator | Becomes |
+|----------|---------|
+| `like`, `ilike` | Contains (case-insensitive) |
+| `not.ilike` | Does not contain |
+| `is` with value `"true"` / `"false"` | Is (equals) that boolean |
+| `is` (any other value) | Is empty — for text columns this also matches `''` |
+| `not.is` | Is not empty (the value is ignored, even `"true"`/`"false"`) |
+| `in` / `not.in` | Has any of / Has none of |
+| `eq`, `neq`, `lt`, `lte`, `gt`, `gte` | The same comparison — on date/timestamp columns, matched by whole day (e.g. `eq "2024-03-01"` matches any time that day) |
 
 ```sql
 COMMENT ON TABLE desk.tasks IS '{
@@ -266,7 +286,7 @@ COMMENT ON TABLE desk.tasks IS '{
 
 ## `fields.metadata`
 
-Override the columns considered "metadata" (hidden from regular forms but shown in audit / system sections). Defaults to:
+Override the columns considered "metadata" — hidden from create/edit forms and the detail page's field sections, and shown instead in a separate metadata block at the bottom of the record's detail page. Defaults to:
 
 ```ts
 ["deleted_at", "created_at", "updated_at", "created_by", "updated_by"]
@@ -284,7 +304,7 @@ COMMENT ON TABLE store.products IS '{
 
 ## `fields.quick_create`
 
-Lists the fields shown in the abbreviated "quick create" form (e.g. the inline creator opened from a lookup or a kanban column's "+" button) — everything else is left to its default value and can be filled in later.
+Lists the fields shown in the abbreviated "quick create" form. When set, a **Quick create** item appears in the menu next to the **New record** button; it opens a side sheet with only these fields (identity and generated columns are always left out) — everything else is left to its default value and can be filled in later.
 
 ```sql
 COMMENT ON TABLE desk.tasks IS '{
@@ -333,7 +353,22 @@ COMMENT ON TABLE desk.tasks IS '{
 }';
 ```
 
-In this example: `due_date` becomes required once a task leaves `backlog`; `completed_at` only shows up (and is only editable) once `status` is `completed`; `escalation_reason` only shows up for `high`/`critical` priority tasks — the `in` operator here is the new capability, not just equality checks.
+In this example: `due_date` becomes required once a task leaves `backlog`; `completed_at` only shows up (and is only editable) once `status` is `completed`; `escalation_reason` only shows up for `high`/`critical` priority tasks.
+
+Conditions are evaluated in the browser against the current form values (or, on the detail page, the record), compared as text:
+
+| Operator | Matches when the other field's value… |
+|----------|----------------------------------------|
+| `eq` / `neq` | equals / doesn't equal `value` as text (booleans are `"true"` / `"false"`) |
+| `lt` / `lte` / `gt` / `gte` | compared as numbers |
+| `like` | starts with `value` (case-insensitive) |
+| `ilike` / `not.ilike` | contains / doesn't contain `value` (case-insensitive) |
+| `in` / `not.in` | is / isn't one of the values (array or comma-separated string) |
+| `is` / `not.is` | is / isn't empty (null or `''`); `value` is ignored |
+
+- A field hidden by `visible` is cleared on save — omitted on create, set to `null` on update.
+- `visible` also hides the field on the record's detail page.
+- Behaviours apply to the full-page create and edit forms. Side-sheet forms (see [`inline_form`](#inline_form) and [`fields.quick_create`](#fieldsquick_create)) show every field without `visible` / `required` / `read_only` logic, though hidden-field values are still cleared on save.
 
 ---
 
@@ -375,10 +410,15 @@ COMMENT ON TABLE store.orders IS '{
 }';
 ```
 
-Here, picking a `customer_id` copies `default_address`/`default_city` from the looked-up customer into `shipping_address`/`shipping_city` on the form. Picking a `warehouse_id` restricts the `product_id` dropdown to products whose `warehouse_id` column matches.
+Here, picking a `customer_id` copies `default_address`/`default_city` from the looked-up customer into `shipping_address`/`shipping_city` on the form. Picking a `warehouse_id` restricts the `product_id` dropdown to products whose `warehouse_id` column matches, and clears `product_id` whenever `warehouse_id` changes.
+
+Lookups always read from the table the field's foreign key references — there's no separate table setting.
+
+- `fill` runs whenever a record is picked, both from the searchable dropdown and from the "Select Record" picker, and also when editing the FK cell in the grid.
+- `filter` only affects the searchable dropdown, which appears only when the FK column also has a [`query.join`](/resource/query#default-joins) entry. The dropdown loads at most the first 100 matching rows.
 
 <Callout type="warn">
-The lookup target table must be in the **same schema** as the table declaring the lookup — this is the same PostgREST cross-schema limitation described in [Cross-Schema Joins](/resource/query#cross-schema-joins). If `customer_id` pointed at a table in another schema (most commonly `supasheet.users`), create a same-named replica view with `security_invoker = true` in your own schema first, then point the *lookup* at that view. The foreign key constraint itself must keep referencing the real table (`REFERENCES supasheet.users(id)`) — a foreign key can never target a view, replica or not, so this part doesn't change.
+Because the dropdown needs a `query.join`, an FK into another schema (most commonly `supasheet.users`) needs a same-named replica view with `security_invoker = true` in your own schema for the join — see [Cross-Schema Joins](/resource/query#cross-schema-joins). The foreign key constraint itself keeps referencing the real table (`REFERENCES supasheet.users(id)`).
 </Callout>
 
 ---
@@ -397,9 +437,9 @@ COMMENT ON TABLE desk.tasks IS '{
 }';
 ```
 
-`header.title` names a column whose value renders as the page heading (falls back to the record's primary key when empty). `header.badges` names columns rendered as badges next to the heading.
+`header.title` names a column whose value renders as the page heading (falls back to the record's primary key when empty; when set, the key is shown in small text above it). `header.badges` names columns rendered as badges under the heading: enum columns use their [enum metadata](#enum-columns) styling, array columns get one badge per item, anything else is a plain badge, and empty values are skipped.
 
-`tabs` filters which **related-table tabs** appear on the record detail page. By default — when `tabs` is omitted — every one-to-one, one-to-many, and many-to-many relationship Supasheet detects is shown as its own tab alongside the main "Detail" tab. Set `tabs` to a list of relationship names to show only those and hide the rest. Each string must match the relationship's name/embed key (the foreign table's PostgREST embed name), not a column or arbitrary label. The main "Detail" tab is always shown regardless of this setting.
+`tabs` filters which **related-table tabs** appear on the record detail page. By default — when `tabs` is omitted — every one-to-one, one-to-many, and many-to-many relationship Supasheet detects is shown as its own tab alongside the main "Detail" tab. Set `tabs` to a list of relationship names to show only those and hide the rest. Each string must match the tab's embed key — the related table's name, or the `alias` of a matching `query.join` entry — not a column or arbitrary label. The main "Detail" tab is always shown regardless of this setting.
 
 <Callout type="info">
 `tabs` has nothing to do with the Audit Log or Comments features — those are separate, grant-gated pages (audit via a fixed `SELECT` grant on `supasheet.audit_logs`; comments via the resource's own `SELECT` grant) linked from the record's actions menu, not tabs controlled by this field. See [Audit Logs](/audit-logs) and [Comments](/comments). Custom, function-backed buttons in that same actions menu are configured separately — see [Row Actions](/resource/actions).
@@ -409,7 +449,7 @@ COMMENT ON TABLE desk.tasks IS '{
 
 ## `detail.timelines` — activity feed tabs
 
-`timelines` renders specific related-table tabs as a vertical **activity feed** instead of a data table — the same visual pattern as an audit log, but for your own domain events. A table listed in `timelines` is still just a normal FK-related child table; `timelines` only changes how *that one tab* is displayed. A name can appear in `tabs` or `timelines`, not both — if it's in `timelines`, that wins.
+`timelines` renders specific related-table tabs as a vertical **activity feed** instead of a data table — the same visual pattern as an audit log, but for your own domain events. A table listed in `timelines` is still just a normal FK-related child table; `timelines` only changes how *that one tab* is displayed. If you also set `tabs`, list the timeline's name there too — `tabs` decides which tabs appear in the tab bar, and a timeline left out of it is only reachable by URL.
 
 ```sql
 COMMENT ON TABLE desk.tasks IS '{
@@ -440,7 +480,7 @@ The child table needs a specific column shape for the feed to render:
 Timeline tables are typically system-populated activity logs, not something users fill in directly: `"display": "none"` (hidden from the sidebar, never browsable on its own), a trigger that inserts rows on changes to the parent, and grants limited to `SELECT` only (no `INSERT`/`UPDATE`/`DELETE`) so the feed is read-only. The timeline itself is always a read-only feed — it renders no create button, even where `INSERT` is granted. Add rows from a trigger, or from the child table's own resource route.
 </Callout>
 
-See `demo.tasks` / `demo.task_events` in `supabase/demo.sql` for a complete working example, including the trigger (`demo.trg_tasks_log_event`) that logs status, assignee, and priority changes onto the timeline.
+See `demo.tasks` / `demo.task_events` in the bundled demo schema for a complete working example, including the trigger (`demo.trg_tasks_log_event`) that logs status, assignee, and priority changes onto the timeline.
 
 ---
 
@@ -468,7 +508,7 @@ COMMENT ON COLUMN store.products.sku IS '{
 ```
 
 <Callout type="info">
-`name` isn't just a form label — it now drives the column header everywhere the column appears: the grid, report tables, foreign-key display columns, and CSV export headers. Set it once here and it's consistent across the whole app.
+`name` isn't just a form label — it drives the column header everywhere the column appears: the grid, report tables, foreign-key display columns, and CSV export headers. Set it once here and it's consistent across the whole app.
 </Callout>
 
 ### Default aggregate (`aggregate`)
@@ -495,12 +535,16 @@ See [Aggregates](/resource/basic#aggregates).
 
 ### Enum columns
 
-Style enum / text-with-check values with icons and badge variants. Set `progress: true` to render a progress bar instead.
+Style enum values with icons and badge variants. When `values` is set, its keys (in order) also define the columns of a kanban view grouped by this column.
+
+The grid, detail page, and detail header render these badges for Postgres **enum** columns. On a plain `TEXT` column (e.g. one with a `CHECK` constraint) the grid shows plain text, but kanban/gallery badges, kanban columns, and `progress` still read `values`.
+
+Set `progress: true` (together with `values`) to also show the column as a step tracker — one step per `values` entry, in order, filled up to the record's current value — at the top of the create/edit forms and the detail page.
 
 ```typescript
 type EnumColumnMetadata = ColumnMetadata & {
-  progress?: boolean
-  icon_only?: boolean  // show only the icon (in a tooltip), not the text label
+  progress?: boolean   // step tracker; requires `values`
+  icon_only?: boolean  // grid badge shows only the icon, with the value in a tooltip
   values?: {
     [value: string]: {
       icon?: string
@@ -525,9 +569,9 @@ COMMENT ON COLUMN desk.tasks.status IS '{
 
 ```typescript
 type FileColumnMetadata = ColumnMetadata & {
-  accept?: string      // MIME types or extensions accepted by the picker
-  max_files?: number   // Maximum file count (FILE / array)
-  max_size?: number    // Maximum size in bytes
+  accept?: string      // MIME types or extensions accepted by the picker (default "*")
+  max_files?: number   // Maximum file count (default 1)
+  max_size?: number    // Maximum size per file in bytes (default 5 MB)
 }
 ```
 
@@ -540,7 +584,7 @@ COMMENT ON COLUMN desk.tasks.attachments IS '{"accept": "*", "max_files": 999}';
 
 ```typescript
 type AvatarColumnMetadata = ColumnMetadata & {
-  max_size?: number
+  max_size?: number    // Maximum size in bytes (default 5 MB)
 }
 ```
 
@@ -549,14 +593,15 @@ type AvatarColumnMetadata = ColumnMetadata & {
 ## Complete Example
 
 ```sql
+CREATE TYPE desk.task_status AS ENUM ('pending', 'in_progress', 'completed', 'archived');
+CREATE TYPE desk.task_priority AS ENUM ('low', 'medium', 'high', 'critical');
+
 CREATE TABLE desk.tasks (
   id              UUID PRIMARY KEY DEFAULT extensions.uuid_generate_v4(),
   title           TEXT NOT NULL,
   description     RICH_TEXT,
-  status          TEXT NOT NULL DEFAULT 'pending'
-                  CHECK (status IN ('pending', 'in_progress', 'completed', 'archived')),
-  priority        TEXT NOT NULL DEFAULT 'medium'
-                  CHECK (priority IN ('low', 'medium', 'high', 'critical')),
+  status          desk.task_status NOT NULL DEFAULT 'pending',
+  priority        desk.task_priority NOT NULL DEFAULT 'medium',
   cover           FILE,
   attachments     FILE,
   assignee_id     UUID REFERENCES supasheet.users(id),
@@ -619,6 +664,7 @@ COMMENT ON TABLE desk.tasks IS $$
 $$;
 
 COMMENT ON COLUMN desk.tasks.status IS '{
+  "progress": true,
   "values": {
     "pending":     {"variant": "secondary", "icon": "Clock"},
     "in_progress": {"variant": "info",      "icon": "Loader"},
@@ -638,18 +684,17 @@ COMMENT ON COLUMN desk.tasks.priority IS '{
 
 COMMENT ON COLUMN desk.tasks.cover       IS '{"accept": "image/*"}';
 COMMENT ON COLUMN desk.tasks.attachments IS '{"accept": "*", "max_files": 999}';
-COMMENT ON COLUMN desk.tasks.completion  IS '{"progress": true}';
 ```
 
 <Callout type="info">
-Because Supabase comments only allow single-line strings, use dollar-quoted strings (`$$ ... $$`) for multi-line JSON like the example above.
+Dollar-quoted strings (`$$ ... $$`) are handy for long JSON like the example above: you don't need to escape single quotes inside them. Either way, the comment must be valid JSON.
 </Callout>
 
 ---
 
 ## Next Steps
 
-- **[Views](/resource/views)** — Six view types and their configuration
+- **[Views](/resource/views)** — View types and their configuration
 - **[Query Configuration](/resource/query)** — Sort, filter, join, and select
 - **[Row Actions](/resource/actions)** — Custom operations that reuse this same `FieldCondition` shape for visibility
 - **[Custom Forms](/resource/forms)** — Reuses `FieldSection`/`FieldBehavior`/`LookupConfig` to render a SQL function's arguments as a form

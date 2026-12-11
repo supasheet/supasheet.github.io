@@ -90,7 +90,7 @@ type FormMeta = {
       schema?: string          // defaults to the function's own schema
       table: string
       column?: string          // defaults to "id"
-      display: string[]        // columns shown in the picker
+      display: string[]        // columns fetched for the picker; the first labels each option
     }>
   }
 }
@@ -102,11 +102,19 @@ Since the card sits on the schema overview rather than next to any particular re
 
 Only the function's **input** arguments (`IN`, `INOUT`, `VARIADIC`) become form fields. `OUT` parameters and `RETURNS TABLE (...)` columns describe the result and never appear on the form.
 
-Parameters are matched to field config by stripping a leading `p_`, the same convention used everywhere else in Supasheet (row actions, form fields): `p_task_id` → field key `task_id`, default label "Task id" unless you override it. Any parameter without a SQL `DEFAULT` is required in the rendered form.
+Every argument must be named. The full argument name, `p_` included, is the field key: use it in `fields.sections`, `relations`, `behavior` and `lookups` (`"p_task_id"`, not `"task_id"`). The leading `p_` is only stripped for the label: `p_task_id` is labelled "Task Id". Arguments whose stripped name is a metadata column (`created_at`, `updated_at`, `created_by`, `updated_by`, `deleted_at`) are not shown.
+
+Any argument without a SQL `DEFAULT` is marked required (`*`). The form doesn't block submission on it: fields left empty are left out of the call, so an optional argument falls back to its `DEFAULT`, and a required one left empty makes the call fail with an error toast.
+
+Each argument gets the same control a table column of that type would get (see [Data Types](/resource/data-types)): `supasheet.DURATION` gets hours/minutes/seconds inputs, an enum gets a dropdown, an array gets a list, and so on. Arguments are never foreign keys, so a key argument is a plain input unless you add it to `fields.relations`.
+
+<Callout type="warn">
+With `fields.sections`, only arguments placed in a section are shown. An argument left out of every section is never sent, so it must have a `DEFAULT`.
+</Callout>
 
 ## Relation Pickers
 
-`fields.relations` is what makes a form parameter into a searchable FK-style picker instead of a raw UUID input — useful because form parameters usually aren't real foreign keys on any table.
+`fields.relations` is what makes a form parameter into an FK-style picker instead of a raw UUID input — useful because form parameters usually aren't real foreign keys on any table.
 
 ```json
 "relations": {
@@ -114,7 +122,7 @@ Parameters are matched to field config by stripping a leading `p_`, the same con
 }
 ```
 
-This renders `p_task_id` as a picker over `tasks` (in the function's own schema, since `schema` is omitted), searchable/displayed by `title` and `status`, submitting the matched row's `id`.
+This renders `p_task_id` as a dropdown over the first 100 rows of `tasks` (in the function's own schema, since `schema` is omitted), each option labelled with its `title` and the `id` underneath, submitting the chosen row's `id`. A **Select Record** option also opens the full `tasks` table to pick from. Further `display` columns (`status`) are fetched but not shown in the option.
 
 ## Sections, Behavior & Lookups
 
@@ -126,9 +134,9 @@ After any successful submit, Supasheet toasts `success_message` and refreshes al
 
 | Return shape | UI behavior |
 |---|---|
-| `void` / nothing object-shaped | The form stays open and resets for the next entry |
-| A single row (table row type or `OUT` parameters) | Renders the returned record as a detail card in place |
-| `SETOF <row>` / `TABLE(...)` | Renders the returned rows as a table in place |
+| `void` or a scalar (e.g. `uuid`) | The form stays open and resets for the next entry |
+| A single row (table row type, or two or more `OUT` parameters) | Renders the returned record as a **Result** card below the form |
+| `SETOF <row>` / `TABLE(...)` | Renders the returned rows as a table below the form |
 
 This lets the same feature cover three different use cases: fire-and-forget writes, "create and show me the result" writes, and pure parameterized reads/previews that write nothing at all.
 
@@ -184,7 +192,7 @@ SELECT * FROM supasheet.get_form_fields('demo', 'log_time_entry');
 -- code used for tables can render them.
 ```
 
-Both are defined in `supabase/migrations/99999999999999_meta.sql`. `get_forms(p_schema, p_caller)` takes an optional second argument naming the role to check privileges for; it defaults to the current user.
+`get_forms(p_schema, p_caller)` takes an optional second argument naming the role to check privileges for; it defaults to the current user.
 
 ## Practical Examples
 
@@ -357,7 +365,7 @@ GRANT EXECUTE ON FUNCTION demo.preview_team_billables (uuid, uuid) TO authentica
 
 ## Best Practices
 
-- **Name parameters `p_<field_name>`.** That's what field-config matching keys off, same as row actions.
+- **Name parameters `p_<field_name>`.** The `p_` is dropped from the label; refer to the full name (`p_<field_name>`) in `fields` config.
 - **Give every optional parameter a SQL `DEFAULT`.** Anything without one becomes a required field in the form.
 - **Use `fields.relations` for any parameter that references another table**, even if there's no real foreign key backing it — otherwise it renders as a raw UUID input.
 - **Keep functions `SECURITY INVOKER`.** RLS on the tables the function touches should still gate what it can actually read or change.

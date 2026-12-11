@@ -17,7 +17,7 @@ Supasheet includes pre-built migrations in `/supabase/migrations/` that create a
 ### Start Supabase
 
 ```bash
-npx supabase start
+pnpm supabase start
 ```
 
 Starts local Supabase instance with PostgreSQL.
@@ -27,22 +27,24 @@ Starts local Supabase instance with PostgreSQL.
 ### Apply Migrations
 
 ```bash
-npx supabase db reset
+pnpm supabase db reset
 ```
 
-Applies all migrations from `/supabase/migrations/`.
+Applies all migrations from `/supabase/migrations/`, then runs `supabase/seed.sql`, which seeds local users including `superadmin@supasheet.app` with the `x-admin` role.
 </Step>
 
 <Step>
 ### Verify Setup
 
 ```bash
-npx supabase status
+pnpm supabase status
 ```
 
 Check that all services are running.
 </Step>
 </Steps>
+
+Locally, `supabase/config.toml` already exposes the `supasheet` schema, enables the Custom Access Token Hook, disables public sign-ups, and serves the Edge Functions — there's nothing else to configure.
 
 ## Cloud Setup (Production)
 
@@ -61,7 +63,7 @@ Check that all services are running.
 ### Link Project
 
 ```bash
-npx supabase link --project-ref your-project-ref
+pnpm supabase link --project-ref your-project-ref
 ```
 
 Get `project-ref` from dashboard URL: `https://supabase.com/dashboard/project/[project-ref]`
@@ -71,19 +73,61 @@ Get `project-ref` from dashboard URL: `https://supabase.com/dashboard/project/[p
 ### Push Migrations
 
 ```bash
-npx supabase db push
+pnpm supabase db push
 ```
 
 Applies all local migrations to cloud database.
+</Step>
+
+<Step>
+### Deploy Edge Functions
+
+```bash
+pnpm supabase functions deploy
+```
+
+Deploys the `admin-*` functions from `supabase/functions/` that power user management (see [User Management](/user-management#admin-user-management)).
+</Step>
+
+<Step>
+### Enable the Custom Access Token Hook
+
+In the Supabase Dashboard, go to **Authentication** → **Hooks**, add a **Customize Access Token (JWT) Claims** hook, choose **Postgres**, and select the `supasheet.custom_access_token` function. This copies each user's `app_metadata.role` into the JWT's `role` claim (see [Authorization](/authorization#from-jwt-to-postgres-role)) — without it, every signed-in user runs as plain `authenticated`, including your admins.
+</Step>
+
+<Step>
+### Disable Public Sign-ups
+
+Turn off **Allow new users to sign up** (Authentication → Sign In / Providers) to match the local default. See [User Management](/user-management#sign-ups) for creating the first `x-admin`.
 </Step>
 </Steps>
 
 ## What Gets Created
 
-The migrations in `supabase/migrations/` build the complete platform layer:
+The 15 migrations in `supabase/migrations/` build the complete platform layer, applied in this order:
+
+| Migration | Creates |
+|-----------|---------|
+| `00000000000000_meta.sql` | `supasheet` schema, meta materialized views, `refresh_metadata()` |
+| `20250405004232_data_types.sql` | Custom types and domains |
+| `20250405005132_configs.sql` | `supasheet.configs` |
+| `20250523000814_users.sql` | `supasheet.users` and its sync triggers |
+| `20250523000822_roles.sql` | `x-admin` role, `has_role()`, `get_roles()`, `whoami()`, `custom_access_token()` |
+| `20250707023128_dashboards.sql` | `get_widgets()` |
+| `20250707035445_reports.sql` | `get_reports()` |
+| `20250707035446_charts.sql` | `get_charts()` |
+| `20250928062812_audit_logs.sql` | `supasheet.audit_logs`, audit functions |
+| `20251005041214_general_storage.sql` | `public` and `personal` buckets |
+| `20251005051303_uploads.sql` | `uploads` bucket |
+| `20251006051303_notifications.sql` | Notifications tables and helpers |
+| `20260506000001_templates.sql` | `get_templates()`, `apply_template()` |
+| `20260514000001_comments.sql` | `supasheet.comments`, `get_comments()` |
+| `99999999999999_meta.sql` | Permission-aware discovery functions |
+
+In summary:
 
 - **Schemas**: `supasheet` (Supasheet's meta + RBAC + audit/notifications/comments), plus `public` (yours to use)
-- **Meta layer**: `supasheet.tables`, `columns`, `views`, `materialized_views` — materialized views refreshed manually via `select supasheet.refresh_metadata();` after DDL changes (see [Database Schema](/database-schema#refreshing-the-meta-layer))
+- **Meta layer**: `supasheet.tables`, `columns`, `views`, `materialized_views`, `functions` — materialized views refreshed manually via `select supasheet.refresh_metadata();` after DDL changes (see [Database Schema](/database-schema#refreshing-the-meta-layer))
 - **Users**: `supasheet.users` with triggers to mirror `auth.users`
 - **RBAC**: native Postgres roles — Supabase's `anon` and `authenticated` plus Supasheet's `x-admin` cover most projects; `CREATE ROLE` your own only for a finer split (`user`/`admin` are an optional scaffold in `supabase/seed.sql`), a Custom Access Token Hook wiring `auth.users.raw_app_meta_data->>'role'` into the JWT, and the helper `has_role()` — access to resources is granted directly via `GRANT`/`REVOKE`, not a permissions table
 - **Audit log**: `supasheet.audit_logs` and `audit_trigger_function()`
@@ -92,36 +136,39 @@ The migrations in `supabase/migrations/` build the complete platform layer:
 - **Templates**: `get_templates()` and `apply_template()`
 - **Custom types**: `FILE_OBJECT`, `FILE`, `EMAIL`, `TEL`, `RATING`, `PERCENTAGE`, `URL`, `DURATION`, `COLOR`, `AVATAR`, `RICH_TEXT`, `BARCODE`
 - **Storage buckets**: `public`, `personal`, `uploads` (also used for account avatars, under `uploads/auth/{uid}/...`) with RLS policies
-- **Discovery functions**: `get_schemas()`, `get_tables()`, `get_views()`, `get_columns()`, `get_charts()`, `get_widgets()`, `get_reports()`, `get_templates()`
+- **Discovery functions**: `get_schemas()`, `get_tables()`, `get_views()`, `get_materialized_views()`, `get_columns()`, `get_charts()`, `get_widgets()`, `get_reports()`, `get_templates()`, `get_actions()`, `get_forms()`
 
 ## Schema Exposure (Required)
 
-After applying migrations, you **must** expose the `supasheet` schema via the PostgREST API. The `public` schema is already exposed by default.
+The `supasheet` schema **must** be exposed via the PostgREST API. The `public` schema is already exposed by default.
 
 <Steps>
 <Step>
-### Edit Supabase Configuration
+### Supabase Configuration (Local)
 
-Add the `supasheet` schema to `/supabase/config.toml`:
+The repo's `/supabase/config.toml` already includes `supasheet` (plus the `demo` schema loaded by `pnpm demo`):
 
 ```toml
 [api]
-schemas = ["public", "supasheet"]
+schemas = ["public", "graphql_public", "supasheet", "demo"]
+extra_search_path = ["public", "extensions", "supasheet", "demo"]
 ```
 
 This exposes:
 - `public` - Your application tables (exposed by default)
 - `supasheet` - Supasheet's internal schema: users, the meta layer, audit logs, notifications, comments, configs, and the dashboard/chart/report/template helpers (roles and permissions are native Postgres roles and grants, not tables)
+
+Add each schema you create to both lists.
 </Step>
 
 <Step>
 ### Restart Supabase (Local)
 
-For local development, restart Supabase to apply the configuration:
+After editing the config, restart Supabase to apply it:
 
 ```bash
-npx supabase stop
-npx supabase start
+pnpm supabase stop
+pnpm supabase start
 ```
 </Step>
 
@@ -146,7 +193,7 @@ For cloud/production, update via the Supabase Dashboard:
 Create new migrations for your application tables:
 
 ```bash
-npx supabase migration new add_products_table
+pnpm supabase migration new add_products_table
 ```
 
 Each migration that adds tables typically does five things — create the table, revoke default grants then grant exactly what each role needs, enable RLS + policies, (optionally) attach the audit trigger, and refresh the meta layer:
@@ -174,7 +221,7 @@ There are no event triggers watching for schema changes — `select supasheet.re
 After running migrations, regenerate types:
 
 ```bash
-npx supabase gen types typescript --local \
+pnpm supabase gen types typescript --local \
   --schema public --schema supasheet --schema store \
   > src/lib/database.types.ts
 ```

@@ -1,28 +1,48 @@
 ---
-title: Plans & Trial
-description: How the free trial and project limits work
+title: Plans & Billing
+description: The free trial, the Hosted plan, and hosted project limits
 ---
 
 import { Callout } from 'fumadocs-ui/components/callout';
 
+## Plans
+
+| Plan | Price | Hosted projects |
+|---|---|---|
+| **Self-host** | Free (Apache 2.0) | Unlimited, on your own infrastructure ([Self-Host](/self-host)) |
+| **Free trial** | Free for 7 days, no card needed | 1 |
+| **Hosted** | $20/month | Up to 5 |
+
+Billing runs through [Polar](https://polar.sh). Your plan, renewal date, and hosted projects are on **Billing** (account menu → Billing), which also links to Polar's customer portal to add a payment method, change it, view invoices, or cancel.
+
+## What Counts as a Hosted Project
+
+A project is **hosted** when Supasheet is installed and its app is online at `<ref>.supasheet.app`. Installing Supasheet or clicking **Host project** uses a slot; **Delete Supasheet** frees it.
+
+Connecting projects is free and unlimited. Only hosted projects count, and only hosted projects open in the builder.
+
 ## Free Trial
 
-Your first installed project starts a **7-day free trial** with the full feature set — hosted frontend, UI builder, and AI assistant. The trial window starts when you install Supasheet into the project and is not reset by reinstalling.
+Start the trial from **Projects** or **Billing** before your first install. It lasts 7 days, needs no card, and includes one hosted project.
 
-When the trial ends, the hosted frontend and builder access for that project are paused. Your data is untouched: everything lives in your own Supabase project, and the Supasheet schema installed there keeps working (for example with a [self-hosted frontend](/self-host)).
+Add a payment method during the trial (**Add payment method**) and the subscription continues on the Hosted plan when the trial ends. The 5-project limit applies from then on.
 
-## Upgrading
+If the trial ends without a payment method, the hosted app goes offline and the builder locks until you subscribe.
 
-Hosted plans are handled personally rather than through self-serve checkout. To upgrade, add projects, or discuss custom domains:
+## Hosted Plan
 
-**Contact us at [info@supasheet.app](mailto:info@supasheet.app)**
+$20/month, renewing automatically, for up to 5 hosted projects. At the limit, install and **Host project** are disabled until you delete Supasheet from another project.
 
-## Project Limits
+## When Payment Fails or a Plan Ends
 
-Accounts start with a limit of one installed project. Upgraded accounts get higher limits and their projects are activated without a trial period.
+- **Payment failed**: Polar retries the charge. Hosted apps stay online for **7 days** after the period ends while you update your payment method.
+- **Cancelled**: everything keeps working until the end of the paid period, then hosted apps go offline.
+- **Ended**: project pages show a **Subscribe** prompt, and the builder makes no further changes to your projects.
+
+<Callout title="Your database is never touched">
+A plan ending only takes the hosted app offline and locks the builder. Nothing in your Supabase project is changed or deleted. Subscribe again and your hosted projects come back online.
+</Callout>
 
 ## Leaving Is Easy
 
-<Callout title="No lock-in by design">
-The managed platform installs the same open-source migrations as the public repository, into a database you own. If you ever want to leave, deploy the self-hosted frontend against the same project (see [Self-Host](/self-host)) — your data, configuration, users, and permissions carry over as-is. **Drop** from the dashboard removes the Supasheet schema and edge functions if you want a full uninstall.
-</Callout>
+The platform installs the same open-source migrations as the public repository into a database you own. To leave, deploy the self-hosted app against the same project (see [Self-Host](/self-host)): your data, configuration, users, and permissions carry over. **Delete Supasheet** on the project's Overview removes the Supasheet schema and edge functions if you want a full uninstall.

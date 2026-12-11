@@ -15,7 +15,7 @@ Let's create a simple task management interface to demonstrate Supasheet's SQL-f
 ### Create a Migration
 
 ```bash
-npx supabase migration new create_tasks_table
+pnpm supabase migration new create_tasks_table
 ```
 
 This creates a new migration file in `/supabase/migrations/`.
@@ -55,8 +55,8 @@ create index idx_tasks_status on tasks (status);
 -- Step 3: Grant access, then enable Row Level Security
 -- There's no permission enum to register first — access is a direct
 -- GRANT on the table itself, to the native Postgres role(s) that should
--- have it. Revoke the default grants, then grant exactly what the
--- 'user' role needs.
+-- have it. Revoke the default grants, then grant exactly what each
+-- role needs.
 revoke all on table tasks from authenticated, service_role;
 
 -- every signed-in user; admins can additionally delete
@@ -66,7 +66,7 @@ grant delete on table tasks to "x-admin";
 ALTER TABLE public.tasks ENABLE ROW LEVEL SECURITY;
 
 -- Step 4: Create RLS policies
--- The grant above already decided *whether* the 'user' role can attempt
+-- The grant above already decided *whether* a role can attempt
 -- an operation; RLS decides *which rows*. Tasks are owned by a single
 -- user, so ownership is the only row-level rule needed here.
 create policy tasks_select on tasks
@@ -99,17 +99,17 @@ select supasheet.refresh_metadata();
 ### Apply the Migration
 
 ```bash
-npx supabase db push
+pnpm supabase migration up
 ```
 
-This applies your migration to the local database without resetting existing data.
+This applies your migration to the local database without resetting existing data. For a linked cloud project, use `pnpm supabase db push`.
 </Step>
 
 <Step>
 ### Regenerate TypeScript Types
 
 ```bash
-npx supabase gen types typescript --local \
+pnpm supabase gen types typescript --local \
   --schema public --schema supasheet \
   > src/lib/database.types.ts
 ```

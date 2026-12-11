@@ -9,16 +9,14 @@ import { Callout } from 'fumadocs-ui/components/callout';
 
 Supasheet ships a complete in-app notifications system. It's optimised for **fan-out** — one event creates a single notification row and N per-user delivery rows — so you can deliver a single broadcast to every user with a role, every user whose role holds a specific table privilege, or any custom user list, without duplicating payloads.
 
-Defined in `supabase/migrations/20251006051303_notifications.sql`.
-
 ## What the User Sees
 
 Once you start creating notifications, every signed-in user gets:
 
 - A **bell badge** in the header showing the unread count
-- A **dropdown** listing recent notifications (title, body, link, age)
-- **Mark all as read** in the dropdown header
-- A click on any notification routes them to the `link` you supplied (e.g. `/desk/resource/tasks/detail/<id>`)
+- A **dropdown** listing their unarchived notifications (title, body, age)
+- **Mark all read** in the dropdown header, plus per-item mark read, archive, and delete
+- A click on a notification that has a `link` marks it read and routes them to that path (e.g. `/desk/resource/tasks/<id>/detail`)
 
 ## Data Model
 
@@ -34,7 +32,7 @@ One row per event — shared across all recipients.
 | `body` | `text` | Optional secondary text |
 | `link` | `text` | In-app URL the recipient is taken to |
 | `metadata` | `jsonb` | Free-form payload (record ids, context, …) — indexed via GIN |
-| `created_by` | `uuid` | Who triggered it (resolves to `auth.uid()` when called from a session) |
+| `created_by` | `uuid` | Who triggered it (`auth.uid()` at call time; `null` outside a user session) |
 | `created_at` | `timestamptz` | When it happened |
 
 ### `supasheet.user_notifications`
@@ -47,14 +45,20 @@ One row per `(notification, recipient)` — holds the per-user delivery state.
 | `notification_id` | `uuid` | FK → `notifications.id` |
 | `user_id` | `uuid` | Recipient — FK → `supasheet.users(id)` |
 | `read_at` | `timestamptz?` | Set when the user marks the notification as read |
-| `archived_at` | `timestamptz?` | Set when the user archives it |
+| `archived_at` | `timestamptz?` | Set when the user archives it; archived deliveries leave the dropdown |
 | `created_at` | `timestamptz` | When the delivery row was created |
 
 Both tables carry `"display": "none"` in their comment so they don't appear in the resource sidebar — interactions go through the helper functions below.
 
+`(user_id, notification_id)` is unique, so a user listed twice in one call gets a single delivery.
+
 ## Creating a Notification
 
-Use `supasheet.create_notification(...)` — it inserts both the shared payload and the per-user fan-out rows in one call.
+Use `supasheet.create_notification(...)` — it inserts both the shared payload and the per-user fan-out rows in one call. Its signature is `(p_type, p_title, p_body, p_user_ids uuid[], p_metadata jsonb default '{}', p_link text default null)`.
+
+<Callout type="warn">
+`create_notification` is not executable by `anon` or `authenticated`, so clients can't call it through the API. Call it from a `SECURITY DEFINER` trigger function or from SQL run as the database owner or `service_role`.
+</Callout>
 
 ```sql
 SELECT supasheet.create_notification(
@@ -63,11 +67,11 @@ SELECT supasheet.create_notification(
   p_body     => 'Ship the Q3 release notes by Friday.',
   p_user_ids => ARRAY['…assignee-uuid…']::uuid[],
   p_metadata => jsonb_build_object('task_id', 'a1b2…'),
-  p_link     => '/desk/resource/tasks/detail/a1b2…'
+  p_link     => '/desk/resource/tasks/a1b2…/detail'
 );
 ```
 
-Returns the new notification id, or `NULL` when `p_user_ids` is empty.
+Returns the new notification id, or `NULL` (and creates nothing) when `p_user_ids` is null or empty.
 
 ### Resolving Recipients
 
@@ -92,7 +96,7 @@ PERFORM supasheet.create_notification(
 );
 ```
 
-These helpers mirror your authorisation rules — only users actually granted the role or table privilege receive the notification. Both are `SECURITY DEFINER`, restricted to `service_role` — call them from inside your own `SECURITY DEFINER` notification trigger functions, not from client code.
+These helpers mirror your authorisation rules — they read each user's role from `auth.users.raw_app_meta_data->>'role'`, and `get_users_with_table_privilege` checks that role with `has_table_privilege`. Users without a role are never returned. Both are `SECURITY DEFINER`, restricted to `service_role` — call them from inside your own `SECURITY DEFINER` notification trigger functions, not from client code.
 
 ## Triggering from Domain Tables
 
@@ -161,7 +165,7 @@ Both run as `security definer` and key off `auth.uid()`.
 
 ## Reading from SQL
 
-Notifications and deliveries are subject to RLS — users only see their own deliveries. The UI calls into the standard PostgREST endpoints:
+Notifications and deliveries are subject to RLS — users only see their own deliveries (`x-admin` sees all of them). The UI reads `supasheet.user_notifications` through PostgREST, embedding the notification payload:
 
 ```sql
 -- Recent deliveries for the current user, joined to the payload
@@ -176,23 +180,28 @@ LIMIT  50;
 
 ## Permissions
 
-| Table | Used for |
-|-------|----------|
-| `supasheet.notifications` | Allows the **Core → Notifications** admin view |
-| `supasheet.user_notifications` | Companion table for admin views |
+| Table | Grant to `authenticated` | RLS |
+|-------|--------------------------|-----|
+| `supasheet.notifications` | `SELECT` | Rows the user has a delivery for; `x-admin` sees all |
+| `supasheet.user_notifications` | `SELECT`, `UPDATE`, `DELETE` | Own deliveries for read; `x-admin` can read all. Update and delete are own rows only |
 
-End-users do **not** need a grant on either table — RLS lets them see their own deliveries through the user-scoped policies. Grant `SELECT` on the tables above only to admin roles that need to audit the full notification stream.
+Every signed-in user already has the grants they need, and nobody can `INSERT` directly: new notifications come only from `create_notification`. To let another role read the full stream, a grant isn't enough, since the grant already exists; add a permissive `SELECT` policy:
 
 ```sql
--- Grant full notification visibility to a custom role
+-- Full notification visibility for a custom role
 -- (x-admin already has it)
-grant select on table supasheet.notifications to "manager";
-grant select on table supasheet.user_notifications to "manager";
+create policy notifications_select_manager on supasheet.notifications
+  for select to authenticated
+  using (pg_has_role(current_user, 'manager', 'member'));
+
+create policy user_notifications_select_manager on supasheet.user_notifications
+  for select to authenticated
+  using (pg_has_role(current_user, 'manager', 'member'));
 ```
 
 ## Best Practices
 
-- **Pick stable `type` values.** They make it easy to filter the audit and UI groupings.
+- **Pick stable `type` values.** They make it easy to filter and group notifications in SQL.
 - **Always set `link`.** A click should take the user somewhere actionable.
 - **Use `metadata` for IDs**, not free-form strings. You'll thank yourself when you build digest emails or analytics later.
 - **De-duplicate at the trigger.** If you fire on `AFTER UPDATE`, guard the body with `IF NEW.col IS DISTINCT FROM OLD.col` so you don't spam users.

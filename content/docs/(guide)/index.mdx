@@ -8,9 +8,9 @@ import { Cards, Card } from 'fumadocs-ui/components/card';
 
 ## What is Supasheet?
 
-Supasheet turns your Postgres schema into any business app. It's a **complete, opinionated CMS platform built on Supabase** that goes far beyond a basic admin panel — authentication, role-based access control, multi-view CRUD, dashboards, charts, reports, file storage, audit logging, comments, notifications, and templates are all included out of the box. Teams use it to run internal operations, or to build full products like a CRM, an ERP module, or a B2B customer portal, all backed by permissions and audit trails enforced natively by Supabase: Postgres RLS policies driven by Supabase Auth's JWTs and `auth.uid()`, not a bolted-on app-layer permission system. The [example schemas](/database-schema) shipped with the project — CRM, HR, Finance, Inventory, Manufacturing, Procurement, Quality, LMS, Hostel, Helpdesk, Store, and Blog — show it scales from a weekend internal tool to a full ERP or B2B product.
+Supasheet turns your Postgres schema into any business app. It's a **complete, opinionated CMS platform built on Supabase** that goes far beyond a basic admin panel — authentication, role-based access control, multi-view CRUD, dashboards, charts, reports, file storage, audit logging, comments, notifications, and templates are all included out of the box. Teams use it to run internal operations, or to build full products like a CRM, an ERP module, or a B2B customer portal, all backed by permissions and audit trails enforced natively by Supabase: Postgres RLS policies driven by Supabase Auth's JWTs and `auth.uid()`, not a bolted-on app-layer permission system. The [example schemas](/database-schema) shipped with the project — CRM, HR, Finance, Inventory, Manufacturing, Procurement, Quality, LMS, Project Management, Helpdesk, Store, and Blog — show it scales from a weekend internal tool to a full ERP or B2B product.
 
-Run it however suits you: **self-host** the open-source app on your own infrastructure for free (MIT), or use the **managed solution** to skip the DevOps and get a hosted app plus a visual, no-code/low-code UI builder on top of the same product.
+Run it however suits you: **self-host** the open-source app on your own infrastructure for free (Apache 2.0), or use the **managed solution** to skip the DevOps and get a hosted app plus a visual, no-code/low-code UI builder on top of the same product.
 
 It follows a **SQL-first** philosophy: you define your data model and business logic in PostgreSQL, and Supasheet automatically renders a polished, production-ready UI on top of it.
 
@@ -45,7 +45,6 @@ Supasheet is built on top of Supabase:
 - **Supabase Auth** — JWT-based authentication with email/password, MFA, and OAuth providers
 - **Supabase Storage** — File storage with bucket-scoped RLS policies
 - **Row Level Security** — Postgres RLS policies driven by Supabase Auth claims, for fine-grained authorization
-- **Realtime** — Optional realtime subscriptions for live updates
 - **Edge Functions** — Deno-powered admin endpoints for user management
 
 The frontend (React 19 + Vite + TanStack Router) introspects your schema through Supasheet's `supasheet` meta schema and dynamically renders a full CMS — CRUD forms, all seven view types, dashboards, charts, reports, file browsers, and admin pages — without you writing any UI code.
@@ -58,7 +57,7 @@ The frontend (React 19 + Vite + TanStack Router) introspects your schema through
 
 The documentation is organized into three sections:
 
-- **[Self-Host](/self-host)** — The first and simplest way to run Supasheet: deploy the open-source app on your own infrastructure with your own Supabase project. Free forever (MIT).
+- **[Self-Host](/self-host)** — The first and simplest way to run Supasheet: deploy the open-source app on your own infrastructure with your own Supabase project. Free forever (Apache 2.0).
 - **[Guide](/installation)** — Once self-hosted, learn how to add new features to your app the SQL-first way: resources, dashboards, charts, reports, permissions, and more.
 - **[Managed Solution](/managed)** — Skip the DevOps entirely. Sign up with your Supabase project and build with the visual UI builder — almost everything is no-code or low-code.
 </Step>
@@ -78,7 +77,7 @@ Read the [SQL-first philosophy](/sql-first-philosophy) to understand how Supashe
 
 ## Technology Stack
 
-- **App** — React 19.2 + Vite 7
+- **App** — React 19 + Vite (via Vite+)
 - **Routing** — TanStack Router (file-based, type-safe)
 - **Data Fetching** — TanStack Query 5
 - **Forms** — TanStack Form

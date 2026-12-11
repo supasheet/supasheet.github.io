@@ -5,7 +5,7 @@ description: Extend the UI when auto-generated interfaces aren't enough
 
 ## Imports & Path Aliases
 
-Supasheet's `tsconfig.json` configures both `#/*` and `@/*` as aliases for `./src/*`. The codebase consistently uses `#/...` — match that convention in your custom components so you don't fight ESLint.
+Supasheet maps `#/*` to `./src/*` (in `tsconfig.json` and the `imports` field of `package.json`). There is no `@/*` alias — always import with `#/...`.
 
 ```ts
 import { supabase } from "#/lib/supabase/client"
@@ -226,11 +226,12 @@ export function MultiStepForm() {
 ### Using TanStack Table
 
 ```tsx
-import { useDataTable } from '#/components/data-table/hooks/use-data-table';
-import { DataTable } from '#/components/data-table/components/data-table';
+import { useDataTable } from '#/hooks/use-data-table';
+import { DataTable } from '#/components/data-table/data-table';
 
 export function CustomDataTable({ data }: { data: any[] }) {
-  const table = useDataTable({
+  const { table } = useDataTable({
+    mode: 'client',
     data,
     columns: [
       {
@@ -335,46 +336,28 @@ export function ShippingForm() {
 
 ## Adding to Navigation
 
-To add custom pages to the sidebar, modify `src/components/layouts/default-sidebar.tsx`:
+There's no single sidebar config file — each layout route renders its own sidebar. The main one lives in `src/routes/$schema/route.tsx` (`src/routes/core/route.tsx` and `src/routes/storage/route.tsx` have their own). To add a custom page, append an item to the `NavSecondary` `items` prop there:
 
 ```tsx
-// src/components/layouts/default-sidebar.tsx
-import { Package } from 'lucide-react';
+// src/routes/$schema/route.tsx
+import { FolderIcon, PackageIcon } from 'lucide-react';
 
-const data = {
-  navMain: [
-    {
-      title: 'Dashboard',
-      url: '/dashboard',
-      icon: HomeIcon,
-    },
-    // ...
-  ],
-  navSecondary: [
-    {
-      title: 'Storage',
-      url: '/storage',
-      icon: FolderIcon,
-    },
-    {
-      title: 'Audit Logs',
-      url: '/core/audit_logs',
-      icon: ScrollTextIcon,
-    },
+<NavSecondary
+  className="mt-auto"
+  items={[
+    { title: 'Storage', url: '/storage', icon: <FolderIcon /> },
     // Add your custom navigation item here
-    {
-      title: 'Custom Feature',
-      url: '/custom-feature',
-      icon: Package,
-    },
-  ],
-};
+    { title: 'Custom Feature', url: '/custom-feature', icon: <PackageIcon /> },
+  ]}
+>
+  {/* QuickSearch … */}
+</NavSecondary>
 ```
 
-The sidebar is structured with:
-- **NavMain** - Primary navigation (Dashboard, Chart, Report)
+The schema sidebar is structured with:
+- **NavMain** - Dashboard, Chart, Report, and Template links, each shown only when the schema has items of that type
 - **NavResources** - Auto-generated resource navigation
-- **NavSecondary** - Secondary items (Storage, Audit Logs), add custom pages here
+- **NavSecondary** - Quick search and Storage; add custom pages here
 
 ## Next Steps
 

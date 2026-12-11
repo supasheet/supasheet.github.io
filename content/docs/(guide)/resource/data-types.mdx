@@ -9,84 +9,90 @@ import { Callout } from 'fumadocs-ui/components/callout';
 
 Supasheet extends PostgreSQL's standard data types with custom domain types that provide enhanced UI functionality and specialized handling.
 
+The domains live in the `supasheet` schema, so reference them schema-qualified (`supasheet.EMAIL`, `supasheet.FILE`, ...). Supasheet recognises a column by its type name, so the same control is used wherever the domain appears: table and view columns, and [custom form](/resource/forms) arguments.
+
 ## Custom Domain Types
 
 Supasheet provides the following custom domain types:
 
 ### EMAIL
 
-Domain for email addresses with enhanced validation and rendering.
+Domain for email addresses.
 
 ```sql
-CREATE DOMAIN EMAIL AS TEXT;
+-- Defined as
+CREATE DOMAIN supasheet.EMAIL AS TEXT;
 
 -- Usage
-CREATE TABLE users (
+CREATE TABLE contacts (
   id UUID PRIMARY KEY,
-  email EMAIL NOT NULL UNIQUE
+  email supasheet.EMAIL NOT NULL UNIQUE
 );
 ```
 
 **UI Features:**
-- Email input field with validation
-- Clickable mailto: links in data tables
-- Email format validation
+- Email input field (`type="email"`)
+- Mail icon on the field label
+- Plain text in tables
 
 ### TEL
 
 Domain for telephone numbers.
 
 ```sql
-CREATE DOMAIN TEL AS TEXT;
+-- Defined as
+CREATE DOMAIN supasheet.TEL AS TEXT;
 
 -- Usage
 CREATE TABLE contacts (
   id UUID PRIMARY KEY,
-  phone TEL
+  phone supasheet.TEL
 );
 ```
 
 **UI Features:**
-- Phone number input field
-- Clickable tel: links
-- International format support
+- Phone input field (`type="tel"`)
+- Phone icon on the field label
+- Plain text in tables
 
 ### RATING
 
 Domain for star ratings (0-5 scale).
 
 ```sql
-CREATE DOMAIN RATING AS REAL CHECK (VALUE >= 0 AND VALUE <= 5);
+-- Defined as
+CREATE DOMAIN supasheet.RATING AS REAL CHECK (VALUE >= 0 AND VALUE <= 5);
 
 -- Usage
 CREATE TABLE reviews (
   id UUID PRIMARY KEY,
-  product_rating RATING DEFAULT 0
+  product_rating supasheet.RATING DEFAULT 0
 );
 ```
 
 **UI Features:**
-- Star rating input (interactive)
-- Visual star display in tables
-- Decimal ratings supported (e.g., 4.5 stars)
+- Star rating input (click a star to set a whole-number rating)
+- Visual star display in tables, editable with one click in the grid
+- Stored decimals display as partial stars (e.g., 4.5 stars)
 
 ### PERCENTAGE
 
-Domain for percentage values.
+Domain for percentage values, stored on a 0–100 scale.
 
 ```sql
-CREATE DOMAIN PERCENTAGE AS REAL;
+-- Defined as
+CREATE DOMAIN supasheet.PERCENTAGE AS REAL;
 
 -- Usage
 CREATE TABLE tasks (
   id UUID PRIMARY KEY,
-  completion PERCENTAGE DEFAULT 0
+  completion supasheet.PERCENTAGE DEFAULT 0
 );
 ```
 
 **UI Features:**
+- Slider input from 0 to 100 in steps of 1
 - Progress bar visualization
-- Percentage input field
 - Displays as "75%" in tables
 
 ### URL
@@ -94,37 +100,39 @@ CREATE TABLE tasks (
 Domain for web URLs.
 
 ```sql
-CREATE DOMAIN URL AS TEXT;
+-- Defined as
+CREATE DOMAIN supasheet.URL AS TEXT;
 
 -- Usage
 CREATE TABLE projects (
   id UUID PRIMARY KEY,
-  website URL
+  website supasheet.URL
 );
 ```
 
 **UI Features:**
-- URL input field with validation
-- Clickable links in data tables
-- Opens in new tab
+- URL input field (`type="url"`)
+- Link icon on the field label
+- Plain text in tables
 
 ### DURATION
 
 Domain for time duration in milliseconds.
 
 ```sql
-CREATE DOMAIN DURATION AS BIGINT;
+-- Defined as
+CREATE DOMAIN supasheet.DURATION AS BIGINT;
 
 -- Usage
 CREATE TABLE tasks (
   id UUID PRIMARY KEY,
-  duration DURATION
+  duration supasheet.DURATION
 );
 ```
 
 **UI Features:**
-- Human-readable display (e.g., "2h 30m")
-- Duration picker input
+- Human-readable display (e.g., "2h 30m"; values under a second show as "500ms")
+- Hours / minutes / seconds inputs
 - Stored as milliseconds for calculations
 
 ### COLOR
@@ -132,18 +140,19 @@ CREATE TABLE tasks (
 Domain for color values (hex codes).
 
 ```sql
-CREATE DOMAIN COLOR AS VARCHAR(16);
+-- Defined as
+CREATE DOMAIN supasheet.COLOR AS VARCHAR(16);
 
 -- Usage
 CREATE TABLE tasks (
   id UUID PRIMARY KEY,
-  color COLOR
+  color supasheet.COLOR
 );
 ```
 
 **UI Features:**
-- Color picker input
-- Visual color preview in tables
+- Native color picker input
+- Color swatch in tables
 - Supports hex format (#RRGGBB)
 
 ### BARCODE
@@ -151,12 +160,13 @@ CREATE TABLE tasks (
 Domain for barcode and SKU values (product codes, serial numbers, asset tags).
 
 ```sql
-CREATE DOMAIN BARCODE AS TEXT;
+-- Defined as
+CREATE DOMAIN supasheet.BARCODE AS TEXT;
 
 -- Usage
 CREATE TABLE services (
   id UUID PRIMARY KEY,
-  sku BARCODE UNIQUE
+  sku supasheet.BARCODE UNIQUE
 );
 ```
 
@@ -167,46 +177,68 @@ CREATE TABLE services (
 
 ### AVATAR
 
-Domain for avatar/profile image URLs.
+Domain for a single uploaded image, such as a profile picture or logo. It holds one file object (see [FILE Type](#file-type)), not a URL string.
 
 ```sql
-CREATE DOMAIN AVATAR AS TEXT;
+-- Defined as
+CREATE DOMAIN supasheet.AVATAR AS supasheet.FILE_OBJECT;
 
 -- Usage
 CREATE TABLE profiles (
   id UUID PRIMARY KEY,
-  avatar AVATAR
+  avatar supasheet.AVATAR
 );
+
+-- Optional size limit (bytes); default 5 MB
+COMMENT ON COLUMN profiles.avatar IS '{"max_size": 1048576}';
 ```
 
 **UI Features:**
-- Image upload interface
+- Image upload input (always `image/*`; `accept` and `max_files` are ignored)
 - Circular avatar preview
-- Automatic image optimization
+- Read-only in the grid (edit through the record form)
 
 ### RICH_TEXT
 
-Domain for rich text content (HTML/Markdown).
+Domain for rich text content, stored as Markdown.
 
 ```sql
-CREATE DOMAIN RICH_TEXT AS TEXT;
+-- Defined as
+CREATE DOMAIN supasheet.RICH_TEXT AS TEXT;
 
 -- Usage
 CREATE TABLE posts (
   id UUID PRIMARY KEY,
-  content RICH_TEXT
+  content supasheet.RICH_TEXT
 );
 ```
 
 **UI Features:**
-- Rich text editor (WYSIWYG)
-- Markdown support
-- HTML rendering in view mode
+- Rich text editor (WYSIWYG) with Markdown shortcuts
 - Formatting toolbar
+- Rendered (read-only editor) on detail pages; raw text in table cells
+- Read-only in the grid (edit through the record form)
 
 ## FILE Type
 
-The `FILE` type enables file storage integration directly in your table columns.
+The `FILE` type enables file storage integration directly in your table columns. Each file is a `supasheet.FILE_OBJECT`, and `FILE` is an **array** of them, so one `FILE` column already holds any number of files:
+
+```sql
+-- Defined as
+CREATE TYPE supasheet.FILE_OBJECT AS (
+  name VARCHAR(255),
+  type VARCHAR(100),
+  size BIGINT,
+  url TEXT,
+  last_modified TIMESTAMP
+);
+
+CREATE DOMAIN supasheet.FILE AS supasheet.FILE_OBJECT[];
+```
+
+<Callout type="warn">
+Don't declare `supasheet.FILE[]` or `supasheet.AVATAR[]` columns. `FILE` is already a list; for several images use `FILE` with `"accept": "image/*"`.
+</Callout>
 
 ### Basic Usage
 
@@ -214,8 +246,9 @@ The `FILE` type enables file storage integration directly in your table columns.
 CREATE TABLE tasks (
   id UUID PRIMARY KEY DEFAULT extensions.uuid_generate_v4(),
   title TEXT NOT NULL,
-  cover FILE,
-  attachments FILE,
+  cover supasheet.FILE,
+  attachments supasheet.FILE,
+  document supasheet.FILE,
   created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
 );
 ```
@@ -228,10 +261,10 @@ Configure file upload behavior using column comments with JSON:
 -- Single image
 COMMENT ON COLUMN tasks.cover IS '{"accept":"image/*"}';
 
--- Multiple files
-COMMENT ON COLUMN tasks.attachments IS '{"accept":"*"}';
+-- Up to 10 files of any type
+COMMENT ON COLUMN tasks.attachments IS '{"accept":"*","max_files":10}';
 
--- With size limit
+-- One PDF, up to 10 MB
 COMMENT ON COLUMN tasks.document IS '{"accept":".pdf","max_size":10485760,"max_files":1}';
 ```
 
@@ -239,9 +272,11 @@ COMMENT ON COLUMN tasks.document IS '{"accept":".pdf","max_size":10485760,"max_f
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
-| `accept` | string | `"*"` | File types to accept (MIME type or extension) |
-| `max_size` | number | `5242880` (5MB) | Maximum file size in bytes |
-| `max_files` | number | `1` | Maximum number of files allowed |
+| `accept` | string | `"*"` | Comma-separated file types to accept (MIME type, `type/*` wildcard, or `.ext` extension) |
+| `max_size` | number | `5242880` (5MB) | Maximum size per file in bytes |
+| `max_files` | number | `1` | Maximum number of files allowed; set it above `1` to allow multiple files |
+
+These keys sit alongside the usual column keys (`name`, `description`, `icon`) in the same comment.
 
 ### Accept Format Examples
 
@@ -259,6 +294,10 @@ COMMENT ON COLUMN tasks.document IS '{"accept":".pdf","max_size":10485760,"max_f
 {"accept": "*"}
 ```
 
+### Storage
+
+Uploads go to the public `uploads` storage bucket under `<schema>/<table>/<column>/`, and the column stores each file's name, MIME type, size, public URL and last-modified time. Storage policies mirror your table grants: uploading needs `INSERT` on the table, and removing a file needs `DELETE`. Removing a file in the form deletes it from storage right away.
+
 ### UI Features
 
 - Drag & drop file upload
@@ -266,6 +305,39 @@ COMMENT ON COLUMN tasks.document IS '{"accept":".pdf","max_size":10485760,"max_f
 - Image preview
 - File info display
 - Validation (size, type, count)
+- Read-only in the grid (edit through the record form)
+
+## Enums
+
+A column whose type is a PostgreSQL enum renders as a dropdown of the enum's labels (in enum order), shows as a badge in tables, and filters with a multi-select. An enum array (`my_enum[]`) renders as a list with one dropdown per item. Badge colors and icons per value, `icon_only`, and the `progress` stepper are set in the column comment; see [Enum columns](/resource/metadata#enum-columns).
+
+```sql
+CREATE TYPE task_status AS ENUM ('todo', 'in_progress', 'done');
+
+ALTER TABLE tasks ADD COLUMN status task_status DEFAULT 'todo';
+```
+
+A `CHECK (status IN (...))` constraint does not produce a dropdown; use an enum type.
+
+## Standard Types
+
+Every other column type maps to a control like this:
+
+| Column type | Form control | Table cell |
+|-------------|--------------|------------|
+| `varchar`, `char`, `bit`, `bytea`, other types | Single-line text input | Text |
+| `text` | Textarea | Text |
+| `smallint`, `integer`, `bigint`, `numeric`/`decimal`, `real`, `double precision` | Number input | Number |
+| `money` | Number input | Text |
+| `boolean` | True / False dropdown | Checkbox in the grid, Yes / No elsewhere |
+| `date` | Date input | Localized date |
+| `time`, `timetz` | Time input | Text |
+| `timestamp`, `timestamptz` | Date-time input | Localized date-time |
+| `json`, `jsonb` | Textarea (parsed as JSON on save) | Compact JSON |
+| `uuid` | Text input | Text |
+| Arrays (`text[]`, `integer[]`, ...) | Reorderable list, one input per item | Chips |
+
+A foreign key column always uses the record picker described in [Relations](/resource/basic#relations), whatever its type.
 
 ## Complete Example
 
@@ -273,37 +345,39 @@ COMMENT ON COLUMN tasks.document IS '{"accept":".pdf","max_size":10485760,"max_f
 CREATE TABLE products (
   id UUID PRIMARY KEY DEFAULT extensions.uuid_generate_v4(),
   name TEXT NOT NULL,
-  description RICH_TEXT,
+  description supasheet.RICH_TEXT,
   price DECIMAL(10,2) NOT NULL,
 
   -- Contact
-  website URL,
-  support_email EMAIL,
-  phone TEL,
+  website supasheet.URL,
+  support_email supasheet.EMAIL,
+  phone supasheet.TEL,
 
   -- Metrics
-  rating RATING DEFAULT 0,
-  completion PERCENTAGE,
+  rating supasheet.RATING DEFAULT 0,
+  completion supasheet.PERCENTAGE,
 
   -- Media
-  cover FILE,
-  logo AVATAR,
+  cover supasheet.FILE,
+  logo supasheet.AVATAR,
 
   -- Identification
-  sku BARCODE,
+  sku supasheet.BARCODE,
 
   -- Customization
-  brand_color COLOR,
+  brand_color supasheet.COLOR,
 
   -- Metadata
-  processing_time DURATION,
+  processing_time supasheet.DURATION,
 
   created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
 );
 
 -- Configure file columns
 COMMENT ON COLUMN products.cover IS '{"accept":"image/*","max_size":2097152}';
-COMMENT ON COLUMN products.logo IS '{"accept":"image/*","max_size":1048576}';
+COMMENT ON COLUMN products.logo IS '{"max_size":1048576}';
+
+SELECT supasheet.refresh_metadata();
 ```
 
 ## Size Reference

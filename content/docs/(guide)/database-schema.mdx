@@ -19,7 +19,7 @@ Supasheet uses PostgreSQL schemas to separate concerns. You build your applicati
 
 ## Your Application Schemas
 
-Create one schema per domain. The example seed files in `supabase/examples/` follow this pattern (`desk`, `crm`, `hr`, `finance`, `store`, `blog`, `inventory`, `manufacturing`, `procurement`, `quality`, `lms`, `hostel`).
+Create one schema per domain. The example seed files in `supabase/examples/` follow this pattern (`desk`, `crm`, `hr`, `finance`, `store`, `blog`, `inventory`, `manufacturing`, `procurement`, `quality`, `lms`, `pm`).
 
 ```sql
 CREATE SCHEMA IF NOT EXISTS desk;
@@ -50,6 +50,8 @@ The internal schema that powers everything. Created by the migrations in `supaba
 | `supasheet.columns` | `00000000000000_meta.sql` | Cached metadata for every accessible column |
 | `supasheet.views` | `00000000000000_meta.sql` | Cached metadata for every accessible view |
 | `supasheet.materialized_views` | `00000000000000_meta.sql` | Cached metadata for materialised views |
+| `supasheet.functions` | `00000000000000_meta.sql` | Cached metadata for functions (used for row actions and custom forms) |
+| `supasheet.configs` | `20250405005132_configs.sql` | Key-value store for app-wide settings |
 | `supasheet.audit_logs` | `20250928062812_audit_logs.sql` | Append-only audit trail |
 | `supasheet.notifications` | `20251006051303_notifications.sql` | Notification payloads |
 | `supasheet.user_notifications` | `20251006051303_notifications.sql` | Per-user fan-out + read state |
@@ -57,7 +59,7 @@ The internal schema that powers everything. Created by the migrations in `supaba
 
 ## Refreshing the Meta Layer
 
-`supasheet.tables`, `supasheet.columns`, `supasheet.views`, and `supasheet.materialized_views` are **materialized views** — they're a cached snapshot of your schema, not a live introspection query. There are no event triggers keeping them in sync automatically. After any DDL change — `CREATE`/`ALTER`/`DROP TABLE`, `VIEW`, or `MATERIALIZED VIEW`, a schema change, an enum change (`ALTER TYPE ... ADD VALUE`), or a `COMMENT ON ...` — you must refresh them yourself:
+`supasheet.tables`, `supasheet.columns`, `supasheet.views`, `supasheet.materialized_views`, and `supasheet.functions` are **materialized views** — they're a cached snapshot of your schema, not a live introspection query. There are no event triggers keeping them in sync automatically. After any DDL change — `CREATE`/`ALTER`/`DROP TABLE`, `VIEW`, or `MATERIALIZED VIEW`, a schema change, an enum change (`ALTER TYPE ... ADD VALUE`), or a `COMMENT ON ...` — you must refresh them yourself:
 
 ```sql
 select supasheet.refresh_metadata();
@@ -67,7 +69,7 @@ select supasheet.refresh_metadata();
 Forgetting this step is the most common cause of "my new table/column/comment metadata isn't showing up." Get in the habit of ending every migration with `select supasheet.refresh_metadata();`.
 </Callout>
 
-`refresh_metadata()` is defined in `00000000000000_meta.sql` and simply re-runs `REFRESH MATERIALIZED VIEW` for all four meta views:
+`refresh_metadata()` is defined in `00000000000000_meta.sql` and simply re-runs `REFRESH MATERIALIZED VIEW` for all five meta views:
 
 ```sql
 create or replace function supasheet.refresh_metadata () returns void as $$
@@ -76,8 +78,10 @@ BEGIN
     REFRESH MATERIALIZED VIEW supasheet.columns;
     REFRESH MATERIALIZED VIEW supasheet.views;
     REFRESH MATERIALIZED VIEW supasheet.materialized_views;
+    REFRESH MATERIALIZED VIEW supasheet.functions;
 END;
-$$ LANGUAGE plpgsql;
+$$ LANGUAGE plpgsql
+set search_path = '';
 ```
 
 `EXECUTE` on this function is revoked from `anon`/`authenticated`/`service_role` by default — only the database owner can call it. In practice that means running it from the Supabase SQL Editor, the CLI (`supabase db reset` / `db push` re-run all migrations including the final `refresh materialized view` calls in `00000000000000_meta.sql`, so a fresh migration run is always in sync), or as the last statement in your own migration file.
@@ -130,7 +134,7 @@ For Supasheet to query a schema through the publishable key, it must be exposed 
 
 ```toml
 [api]
-schemas = ["public", "supasheet", "desk", "crm", "hr"]
+schemas = ["public", "graphql_public", "supasheet", "desk", "crm", "hr"]
 extra_search_path = ["public", "extensions", "supasheet", "desk", "crm", "hr"]
 ```
 
@@ -138,7 +142,7 @@ After editing the config:
 
 ```bash
 # Local
-npx supabase stop && npx supabase start
+pnpm supabase stop && pnpm supabase start
 
 # Cloud — set "Exposed schemas" in Project Settings → Data API
 ```

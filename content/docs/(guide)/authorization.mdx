@@ -113,7 +113,7 @@ select supasheet.whoami();
 `has_role()` is a thin wrapper around Postgres's own `pg_has_role(current_user, requested_role, 'member')` — it exists for convenience and readability in policies, not because there's any additional bookkeeping behind it.
 
 <Callout type="warn">
-**Gotcha:** inside a `SECURITY DEFINER` function, `current_user` resolves to the function's *owner*, not the caller — `pg_has_role(current_user, ...)` would silently check the wrong role. If you write your own `SECURITY DEFINER` function that needs to know the caller's role, add a trailing parameter `p_caller text default current_user` and use `p_caller` instead of `current_user` inside the function body. Because default-argument expressions evaluate in the *caller's* context before the security-definer switch, this correctly captures the real caller. Every built-in `SECURITY DEFINER` function in `supasheet` (the meta discovery functions, audit logging, notification resolvers) follows this pattern — grep for `p_caller` if you want more examples.
+**Gotcha:** inside a `SECURITY DEFINER` function, `current_user` resolves to the function's *owner*, not the caller — `pg_has_role(current_user, ...)` would silently check the wrong role. If you write your own `SECURITY DEFINER` function that needs to know the caller's role, add a trailing parameter `p_caller text default current_user` and use `p_caller` instead of `current_user` inside the function body. Because default-argument expressions evaluate in the *caller's* context before the security-definer switch, this correctly captures the real caller. The built-in `SECURITY DEFINER` functions in `supasheet` that check the caller's access (the meta discovery functions, the dashboard/chart/report/template discovery functions, audit logging, comments) follow this pattern — grep for `p_caller` if you want more examples.
 </Callout>
 
 ## Granting Access to Resources
@@ -380,7 +380,7 @@ create policy tasks_insert on tasks for insert
 ```
 
 <Callout type="info">
-Supasheet's meta schema is kept in sync automatically by event triggers (`table_creation_trigger`, `comment_trigger`, `enum_alteration_trigger`, etc.) defined in `supabase/migrations/00000000000000_meta.sql`. You do **not** need to manually refresh `supasheet.tables` or `supasheet.columns` after running DDL — but every migration should still end with `select supasheet.refresh_metadata();` to be safe (see [Complete Example](/complete-example)).
+There are no event triggers keeping Supasheet's meta schema in sync. `supasheet.tables`, `supasheet.columns`, and the other meta views are materialized views, so every migration that changes schema must end with `select supasheet.refresh_metadata();` (see [Database Schema](/database-schema#refreshing-the-meta-layer)).
 </Callout>
 
 ## Key Takeaways

@@ -22,23 +22,13 @@ cd supasheet
 <Step>
 ### Install Dependencies
 
-<Tabs items={['npm', 'pnpm', 'yarn']}>
-<Tab value="npm">
-```bash
-npm install
-```
-</Tab>
-<Tab value="pnpm">
+Supasheet uses pnpm (it ships a `pnpm-lock.yaml` and pnpm workspace overrides) and needs Node.js 22.18+ or 24.11+:
+
 ```bash
 pnpm install
 ```
-</Tab>
-<Tab value="yarn">
-```bash
-yarn install
-```
-</Tab>
-</Tabs>
+
+This also installs the Supabase CLI as a dev dependency, so every Supabase command below runs as `pnpm supabase …`.
 </Step>
 
 <Step>
@@ -51,7 +41,7 @@ You can use either a local Supabase instance or a cloud project.
 Start a local Supabase instance:
 
 ```bash
-npx supabase start
+pnpm supabase start
 ```
 
 This will start Supabase on `http://127.0.0.1:54321` and provide you with:
@@ -63,23 +53,24 @@ This will start Supabase on `http://127.0.0.1:54321` and provide you with:
 
 1. Create a project at [supabase.com](https://supabase.com)
 2. Get your API URL and keys from project settings
+3. Link it: `pnpm supabase link --project-ref <your-project-ref>`
 </Step>
 
 <Step>
 ### Configure Environment Variables
 
-Copy `.env.example` to `.env` in the root directory:
+Copy `.env.example` to `.env.local` in the root directory:
 
 ```bash
-cp .env.example .env
+cp .env.example .env.local
 ```
 
-```bash title=".env"
+```bash title=".env.local"
 VITE_SUPABASE_URL=http://127.0.0.1:54321
 VITE_SUPABASE_PUBLISHABLE_KEY=your-publishable-key
 ```
 
-Replace the values with your actual Supabase credentials.
+Replace the values with your actual Supabase credentials. See [Environment Variables](/self-host/environment-variables) for the optional `VITE_SUPASHEET_PLATFORM`.
 </Step>
 
 <Step>
@@ -90,13 +81,18 @@ Apply the database schema:
 <Tabs items={['Local', 'Cloud']}>
 <Tab value="Local">
 ```bash
-npx supabase db reset
+pnpm supabase db reset
 ```
+
+This applies all 15 migrations and runs `supabase/seed.sql`, which seeds `superadmin@supasheet.app` with the `x-admin` role.
 </Tab>
 <Tab value="Cloud">
 ```bash
-npx supabase db push
+pnpm supabase db push
+pnpm supabase functions deploy
 ```
+
+`functions deploy` publishes the `admin-*` Edge Functions used by user management.
 </Tab>
 </Tabs>
 </Step>
@@ -104,26 +100,28 @@ npx supabase db push
 <Step>
 ### Expose Supasheet Schema
 
-For Supasheet to work, you need to expose the `supasheet` schema via the PostgREST API. The `public` schema is already exposed by default.
+For Supasheet to work, the `supasheet` schema must be exposed via the PostgREST API. The `public` schema is already exposed by default.
 
-Add the `supasheet` schema to `/supabase/config.toml`:
+<Tabs items={['Local', 'Cloud']}>
+<Tab value="Local">
+The repo's `/supabase/config.toml` already exposes it — nothing to do:
 
 ```toml
 [api]
-schemas = ["public", "supasheet"]
+schemas = ["public", "graphql_public", "supasheet", "demo"]
+extra_search_path = ["public", "extensions", "supasheet", "demo"]
 ```
 
 **What this means:**
 - `public` - Your application tables (exposed by default)
-- `supasheet` - All Supasheet internal tables including accounts, roles, permissions, dashboards, charts, and reports - **Required**
+- `supasheet` - Supasheet's internal schema: users, the meta layer, audit logs, notifications, comments, configs, and the dashboard/chart/report/template helpers - **Required**
+- `demo` - The optional demo module loaded by `pnpm demo`
 
-<Tabs items={['Local', 'Cloud']}>
-<Tab value="Local">
-After editing the config file, restart Supabase:
+When you add your own schemas, add them to both lists and restart Supabase:
 
 ```bash
-npx supabase stop
-npx supabase start
+pnpm supabase stop
+pnpm supabase start
 ```
 </Tab>
 <Tab value="Cloud">
@@ -142,12 +140,21 @@ Without exposing the `supasheet` schema, Supasheet won't be able to access authe
 </Step>
 
 <Step>
+### Enable the Access Token Hook and Close Sign-ups (Cloud)
+
+Locally, `supabase/config.toml` already does both. On a cloud project:
+
+1. **Authentication** → **Hooks** → add a **Customize Access Token (JWT) Claims** hook of type **Postgres** using `supasheet.custom_access_token` — it puts each user's `app_metadata.role` into the JWT (see [Authorization](/authorization#from-jwt-to-postgres-role)).
+2. **Authentication** → **Sign In / Providers** → turn off **Allow new users to sign up** (see [User Management](/user-management#sign-ups)).
+</Step>
+
+<Step>
 ### Generate TypeScript Types
 
 Regenerate `src/lib/database.types.ts` from your live database whenever the schema changes:
 
 ```bash
-npx supabase gen types typescript --local \
+pnpm supabase gen types typescript --local \
   --schema public --schema supasheet \
   > src/lib/database.types.ts
 ```
@@ -159,7 +166,7 @@ For a cloud project, swap `--local` for `--project-id <your-project-id>` and add
 ### Start Development Server
 
 ```bash
-npm run dev
+pnpm dev
 ```
 
 Open [http://localhost:3000](http://localhost:3000) in your browser.
@@ -168,26 +175,26 @@ Open [http://localhost:3000](http://localhost:3000) in your browser.
 
 ## Verify Installation
 
-You should see the Supasheet sign-in page. Create an account to get started!
+You should see the Supasheet sign-in page. Public sign-ups are off by default, so sign in with a seeded local user such as `superadmin@supasheet.app`, or on a cloud project create the first admin as described in [User Management](/user-management#sign-ups).
 
 ## Common Commands
 
 ```bash
 # Development
-npm run dev              # Start dev server on port 3000
-npm run build            # Build for production
-npm run preview          # Preview production build locally
-npm run typecheck        # Type-check the project
-npm run lint             # Run ESLint
-npm run format           # Check formatting
-npm run check            # Auto-fix formatting + lint
-npm run test             # Run Vitest
+pnpm dev                 # Start dev server on port 3000
+pnpm build               # Build for production
+pnpm preview             # Preview production build locally
+pnpm typecheck           # Type-check the project
+pnpm lint                # Run Oxlint
+pnpm format              # Check formatting
+pnpm check               # Auto-fix formatting + lint
+pnpm demo                # Load the demo module (supabase/demo.sql)
 
 # Supabase
-npx supabase start       # Start local instance
-npx supabase stop        # Stop local instance
-npx supabase db reset    # Reset database & re-apply migrations
-npx supabase gen types typescript --local \
+pnpm supabase start      # Start local instance
+pnpm supabase stop       # Stop local instance
+pnpm supabase db reset   # Reset database & re-apply migrations
+pnpm supabase gen types typescript --local \
   --schema public --schema supasheet \
   > src/lib/database.types.ts  # Regenerate database types
 ```

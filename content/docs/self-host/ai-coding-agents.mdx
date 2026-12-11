@@ -94,12 +94,12 @@ A correct result is always a new file in `supabase/migrations/` (plus a `config.
 Have the agent work against a local Supabase stack so migrations are verified before they touch production:
 
 ```bash
-npx supabase start          # local stack
-npx supabase migration up   # apply the new migration
-# or: npx supabase db reset # replay everything from scratch
+pnpm supabase start          # local stack
+pnpm supabase migration up   # apply the new migration
+# or: pnpm supabase db reset # replay everything from scratch
 
 # after adding a schema, regenerate types:
-npx supabase gen types typescript --local \
+pnpm supabase gen types typescript --local \
   --schema public --schema supasheet --schema <yours> \
   > src/lib/database.types.ts
 ```
@@ -111,7 +111,7 @@ Review generated migrations before applying them anywhere that matters. Pay part
 Useful review anchors, all in the main repo:
 
 - `supabase/demo.sql` — one coherent module exercising every feature; compare the agent's output against it.
-- `supabase/examples/*.sql` — 14 example domain modules (crm, hr, store, blog, ...) with seed files.
+- `supabase/examples/*.sql` — 12 example domain modules (crm, hr, store, blog, ...) with seed files.
 - `src/lib/database-meta.types.ts` — the TypeScript source of truth for every comment-JSON shape the UI parses.
 
 ## Keeping the skill up to date

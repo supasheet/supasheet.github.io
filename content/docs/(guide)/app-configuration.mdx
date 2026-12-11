@@ -28,7 +28,7 @@ create table supasheet.configs (
 
 ## Visibility Model
 
-Unlike most `supasheet` tables, `configs` is readable directly by `anon` and `authenticated` via RLS — there's no per-role `GRANT` required:
+Unlike most `supasheet` tables, `configs` is readable directly by `anon` and `authenticated`: the migration grants them `SELECT`, so there's no per-role `GRANT` for you to add, and two RLS policies decide which rows each sees:
 
 ```sql
 create policy configs_select_anon on supasheet.configs for
@@ -47,7 +47,7 @@ select
 Only put values in `configs` that are safe to expose to *any* signed-in user. If a setting needs to be admin-only, gate it the normal way — a dedicated table, `GRANT`ed only to the roles that should see it (e.g. `x-admin`) — rather than relying on `is_public = false`, since every logged-in user can still read it.
 </Callout>
 
-Writes aren't exposed through PostgREST at all — `INSERT`/`UPDATE`/`DELETE` are revoked from every client role. Change config values via migration or through the database directly.
+Writes aren't exposed through PostgREST at all — `INSERT`/`UPDATE`/`DELETE` aren't granted to any client role, including `service_role`. Change config values via migration or through the database directly.
 
 ## Reading Config in the App
 
@@ -61,19 +61,14 @@ const { data } = await supabase
   .eq("is_public", true)
 ```
 
-This is wrapped by `appConfigQueryOptions()` (`src/lib/supabase/data/config.ts`) and consumed via the `useAppConfig()` hook, which currently resolves two keys — falling back to sensible defaults if either is missing:
+The app currently reads two keys. Each value must be a non-empty JSON string; a missing row, a row with `is_public = false`, or a non-string value falls back to the default:
 
-```ts
-export interface AppConfig {
-  name: string
-  description: string
-}
-```
+| Key | Used for | Default |
+|-----|----------|---------|
+| `app.name` | Header/sidebar branding, page titles | `"Supasheet"` |
+| `app.description` | Meta description, sign-in pages | `"Turn your Postgres schema into any business app."` |
 
-| Key | Used for |
-|-----|----------|
-| `app.name` | Header/sidebar branding, page titles |
-| `app.description` | Meta description, empty-state copy |
+Other keys are stored and readable through the API, but the app doesn't use them.
 
 ## Adding a Setting
 

@@ -7,7 +7,7 @@ import { Callout } from 'fumadocs-ui/components/callout';
 
 ## Overview
 
-Supasheet allows you to configure default queries for your tables using JSON metadata in table comments. This lets you set default sorting, filtering, and which already-related tables to embed by default — the behavior users see when they first open a resource. `query` is a display-configuration layer on top of your actual SQL schema: it never creates relationships or joins on its own, it only controls how the default list-view query is shaped once those relationships already exist (via foreign keys, in the case of `join`).
+Supasheet allows you to configure default queries for your tables using JSON metadata in table comments. This lets you set default sorting, filtering, and which already-related tables to embed by default — the behavior users see when they first open a resource. `query` is a display-configuration layer on top of your actual SQL schema: it never creates relationships or joins on its own, it only controls how the data query behind the resource's views (grid, kanban, calendar, gallery, list, tree, gantt) is shaped once those relationships already exist (via foreign keys, in the case of `join`).
 
 ## Configuration via Comments
 
@@ -62,8 +62,10 @@ COMMENT ON TABLE tasks IS '{
 ```
 
 This will:
-1. Sort by priority (ascending: low → medium → high → urgent)
+1. Sort by priority (ascending, in the column's own sort order — alphabetical for `TEXT`, declaration order for an enum)
 2. Then by created_at (descending: newest first)
+
+The default sort only applies while the user hasn't picked a sort of their own; sorting from a column header replaces it.
 
 ### Common Use Cases
 
@@ -83,7 +85,9 @@ This will:
 
 ## Default Filters
 
-Pre-filter your data to show specific records by default.
+Pre-filter your data so a resource only ever shows specific records.
+
+Rules in `query.filter` are **always applied and always combined with AND**. Any filter the user adds is applied on top of them (even when the user switches their own filters to OR). They aren't shown in the filter panel and can't be removed from the UI — use them for scoping (e.g. hide archived rows), and use [`filter_presets`](/resource/metadata#filter_presets) for optional, user-toggleable filters.
 
 ### Structure
 
@@ -98,80 +102,26 @@ Pre-filter your data to show specific records by default.
 ```
 
 <Callout type="warn">
-`FilterRule` does **not** have a `variant` field — the column's underlying data type is looked up automatically from the schema, and only the operators valid for that type are accepted. Filter rule objects are always exactly `{ id, value, operator }`.
+`FilterRule` does **not** have a `variant` field, and the operator isn't checked against the column's type — the rule is sent to PostgREST as written. Filter rule objects are always exactly `{ id, value, operator }`.
 </Callout>
 
-### Operators by Column Type
+### Operators
 
-Which `operator` values are valid depends on the target column's type. This is the exact taxonomy Supasheet's filter UI uses (`src/config/filters.config.ts`):
+| Operator | What the rule matches |
+|----------|-----------------------|
+| `eq` / `neq` | Equal / not equal to `value` |
+| `lt` / `lte` / `gt` / `gte` | Less than / less than or equal / greater than / greater than or equal to `value` |
+| `ilike` | Contains `value` (case-insensitive) |
+| `not.ilike` | Does not contain `value` (case-insensitive) |
+| `like` | **Starts with** `value` (case-sensitive) |
+| `is` | Column **is null** — `value` is ignored, so `"value": "true"` does *not* test for `true` |
+| `not.is` | Column is not null — `value` is ignored |
+| `in` / `not.in` | Equal / not equal to any of the values (an array, or a comma-separated string) |
 
-**Text columns:**
-| Operator | Meaning |
-|----------|---------|
-| `ilike` | Contains (case-insensitive) |
-| `not.ilike` | Does not contain |
-| `like` | Starts with / pattern match (case-sensitive) |
-| `eq` | Is |
-| `neq` | Is not |
-| `is` | Is empty |
-| `not.is` | Is not empty |
-
-**Numeric columns:**
-| Operator | Meaning |
-|----------|---------|
-| `eq` | Is |
-| `neq` | Is not |
-| `lt` | Is less than |
-| `lte` | Is less than or equal to |
-| `gt` | Is greater than |
-| `gte` | Is greater than or equal to |
-| `is` | Is empty |
-| `not.is` | Is not empty |
-
-**Date / timestamp columns:**
-| Operator | Meaning |
-|----------|---------|
-| `eq` | Is |
-| `neq` | Is not |
-| `lt` | Is before |
-| `gt` | Is after |
-| `lte` | Is on or before |
-| `gte` | Is on or after |
-| `is` | Is empty |
-| `not.is` | Is not empty |
-
-**Select / enum columns:**
-| Operator | Meaning |
-|----------|---------|
-| `eq` | Is |
-| `neq` | Is not |
-| `is` | Is empty |
-| `not.is` | Is not empty |
-
-**Multi-select / array columns:**
-| Operator | Meaning |
-|----------|---------|
-| `in` | Has any of |
-| `not.in` | Has none of |
-| `is` | Is empty |
-| `not.is` | Is not empty |
-
-**Boolean columns:**
-| Operator | Meaning |
-|----------|---------|
-| `is` | Is (true/false) |
-| `not.is` | Is not |
-
-**UUID columns:**
-| Operator | Meaning |
-|----------|---------|
-| `eq` | Is |
-| `neq` | Is not |
-| `is` | Is empty |
-| `not.is` | Is not empty |
+For `eq`, `neq`, `lt`, `lte`, `gt` and `gte`, a rule with an empty `value` is skipped. Values are compared as-is: a date such as `"2024-12-31"` compared against a `timestamptz` column means midnight at the start of that day.
 
 <Callout type="info">
-There is no `between` operator. To filter a range (dates, numbers), add two rules — one `gte` and one `lte` — against the same column.
+There is no `between` operator. To filter a range (dates, numbers), add two rules — one `gte` and one `lt`/`lte` — against the same column.
 </Callout>
 
 ### Examples
@@ -228,7 +178,7 @@ COMMENT ON TABLE tasks IS '{
       {
         "id": "is_important",
         "value": "true",
-        "operator": "is"
+        "operator": "eq"
       }
     ]
   }
@@ -245,8 +195,8 @@ COMMENT ON TABLE tasks IS '{
       },
       {
         "id": "created_at",
-        "value": "2024-12-31",
-        "operator": "lte"
+        "value": "2025-01-01",
+        "operator": "lt"
       }
     ]
   }
@@ -265,20 +215,20 @@ COMMENT ON TABLE tasks IS '{
   }
 }';
 
--- Filter by array column (has any of)
+-- Filter by a set of values (equal to any of)
 COMMENT ON TABLE tasks IS '{
   "query": {
     "filter": [
       {
-        "id": "tags",
-        "value": ["urgent", "bug"],
+        "id": "status",
+        "value": ["pending", "in_progress"],
         "operator": "in"
       }
     ]
   }
 }';
 
--- Filter by empty values
+-- Filter by null values ("value" is ignored; empty strings are not matched)
 COMMENT ON TABLE tasks IS '{
   "query": {
     "filter": [
@@ -294,21 +244,31 @@ COMMENT ON TABLE tasks IS '{
 
 ## Default Joins
 
-`query.join` is a secondary, declarative layer — not the thing that makes two tables joinable in the first place. The real join always comes from a foreign key you define in SQL (`REFERENCES`), which is what lets PostgREST embed the related table at all (`?select=*,related_table!fk_column(cols)`). Once that relationship exists, Supasheet already surfaces it elsewhere automatically and independent of any metadata — FK columns render as searchable select dropdowns in forms (see [Relations](/resource/basic#relations)), and related tables show up as their own tabs on the record detail page.
+`query.join` is a secondary, declarative layer — not the thing that makes two tables joinable in the first place. The real join always comes from a foreign key you define in SQL (`REFERENCES`), which is what lets PostgREST embed the related table at all (`?select=*,related_table!fk_column(cols)`). Once that relationship exists, Supasheet surfaces some of it without any metadata — related tables show up as their own tabs on the record detail page, and an FK field in a form offers a "Select Record" picker (see [Relations](/resource/basic#relations)).
 
-What `query.join` controls is narrower: which of those already-possible embeds should be pulled into the resource's **grid view** by default, and which specific columns to show from the related table, so users see them immediately without manually adding columns. Skip it and the relationship still exists and is still usable elsewhere — it just won't appear as extra columns in the default grid view.
+What `query.join` adds, for one FK column at a time:
+
+- **Embedding** — the referenced row is fetched alongside each record, under the key `alias` (or `table` when there's no alias), with the listed `columns`.
+- **Grid display** — the FK column's cell shows the **first** listed column of the referenced row (e.g. a name) instead of the raw id, with a link to that record. It doesn't add extra columns to the grid.
+- **Forms** — the FK field becomes a searchable dropdown of the referenced table, labelled by that first column.
+- **List view** — the other listed columns can be shown with dotted paths such as `projects.status` (see [Views](/resource/views#list)).
+
+Skip it and the relationship still exists — the FK column just shows its raw value.
 
 ### Structure
 
 ```typescript
 "join": [
   {
-    "table": "related_table_name",
-    "on": "foreign_key_column",
-    "columns": ["column1", "column2"]
+    "table": "related_table_name",   // table the FK references, in the same schema
+    "on": "foreign_key_column",      // FK column on this table
+    "alias": "embed_key",            // optional; key the embedded row is stored under
+    "columns": ["column1", "column2"] // first column is the display column
   }
 ]
 ```
+
+`table` is resolved in the **resource's own schema**. When the FK points at a table in another schema (most often `supasheet.users`), create a same-named replica view in your schema and join that instead — see [Cross-Schema Joins](#cross-schema-joins).
 
 ### Example
 
@@ -316,7 +276,7 @@ What `query.join` controls is narrower: which of those already-possible embeds s
 CREATE TABLE tasks (
   id UUID PRIMARY KEY,
   title TEXT NOT NULL,
-  user_id UUID REFERENCES supasheet.users(id)
+  project_id UUID REFERENCES projects(id)
 );
 
 COMMENT ON TABLE tasks IS '{
@@ -324,19 +284,20 @@ COMMENT ON TABLE tasks IS '{
   "query": {
     "join": [
       {
-        "table": "accounts",
-        "on": "user_id",
-        "columns": ["name", "email"]
+        "table": "projects",
+        "on": "project_id",
+        "columns": ["name", "status"]
       }
     ]
   }
 }';
 ```
 
-This tells the default list view to:
-- Embed the already-related `accounts` table via the `user_id` foreign key
-- Pull in `name` and `email` from accounts alongside the task's own columns
-- Display them as `accounts.name` and `accounts.email` columns
+This tells Supasheet to:
+- Embed the already-related `projects` row via the `project_id` foreign key, under the key `projects`
+- Show the project's `name` in the `project_id` grid cell instead of its UUID
+- Turn the `project_id` form field into a searchable dropdown of projects by name
+- Make `projects.status` available to a list view
 
 ### Multiple Joins
 
@@ -372,7 +333,7 @@ COMMENT ON TABLE orders IS '{
 **Schema limitation**: PostgREST resolves joins/embedding within a single schema per request. You cannot directly join a table that lives in a different schema — most commonly this bites you when a table needs to reference `supasheet.users` (which lives in the `supasheet` schema) from `public` or any custom schema like `store`, `desk`, `crm`, etc.
 </Callout>
 
-The fix isn't a new table — it's a **replica view**: create a view with the *same name as the table you're referencing* (`users`, in this case) inside your own working schema, pointing at the real table with `security_invoker = true` so it still respects that user's RLS rather than the view owner's. This is the exact pattern used by every bundled example schema (`desk.users`, `crm.users`, `store.users`, etc. — see `supabase/examples/*.sql`) for referencing `supasheet.users`:
+The fix isn't a new table — it's a **replica view**: create a view with the *same name as the table you're referencing* (`users`, in this case) inside your own working schema, pointing at the real table with `security_invoker = true` so it still respects that user's RLS rather than the view owner's. This is the pattern the bundled example schemas use (`desk.users`, `crm.users`, `store.users`, etc.) for referencing `supasheet.users`:
 
 ```sql
 -- In your own schema (e.g. store) — not public, and not supasheet:
@@ -419,7 +380,7 @@ Joins respect Row Level Security policies. Users will only see joined data they 
 
 ## Default Column Selection
 
-`select` restricts which columns load by default when the resource first opens — useful for wide tables where most columns aren't needed in the everyday list view.
+`select` restricts which columns are fetched and shown — useful for wide tables where most columns aren't needed in the everyday list view. The grid shows exactly these columns, in this order.
 
 ### Structure
 
@@ -433,12 +394,12 @@ Joins respect Row Level Security policies. Users will only see joined data they 
 COMMENT ON TABLE store.products IS '{
   "icon": "Package",
   "query": {
-    "select": ["name", "price", "category", "in_stock"]
+    "select": ["id", "name", "price", "category", "in_stock"]
   }
 }';
 ```
 
-Users can still reveal hidden columns from the column-visibility menu — `select` only changes what's shown (and fetched) by default, it doesn't remove access to the other columns.
+Columns left out of `select` aren't fetched at all, so users can't reveal them from the grid. The same query feeds every view of the resource, so also include the primary key (records are opened by it) and every column your `views` reference (`group`, `title`, `start_date`, `cover`, and so on) — a column that isn't selected renders as empty.
 
 ## Complete Example
 
@@ -456,11 +417,12 @@ CREATE TABLE tasks (
   created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
 );
 
+-- tasks lives in the same schema as a `users` replica view (see Cross-Schema Joins)
 COMMENT ON TABLE tasks IS '{
   "icon": "ListTodo",
   "display": "block",
   "query": {
-    "select": ["title", "status", "priority", "user_id", "color", "created_at"],
+    "select": ["id", "title", "status", "priority", "user_id", "color", "created_at"],
     "sort": [
       {"id": "title", "desc": false}
     ],
@@ -473,7 +435,7 @@ COMMENT ON TABLE tasks IS '{
     ],
     "join": [
       {
-        "table": "accounts",
+        "table": "users",
         "on": "user_id",
         "columns": ["name", "email"]
       }
@@ -482,20 +444,35 @@ COMMENT ON TABLE tasks IS '{
 }';
 ```
 
-When users first open the tasks resource, they will see:
-- Only the selected columns (`title`, `status`, `priority`, `user_id`, `color`, `created_at`)
-- Tasks sorted alphabetically by title
-- Filtered to show only tasks with orange color
-- With account name and email displayed from the joined accounts table
+When users open the tasks resource, they will see:
+- Only the selected columns (`id`, `title`, `status`, `priority`, `user_id`, `color`, `created_at`)
+- Tasks sorted alphabetically by title (until they pick another sort)
+- Only tasks whose color contains `#f59e0b` (always — this filter can't be removed from the UI)
+- The user's name in the `user_id` column, instead of the UUID
 
 ## User Overrides
 
-Users can always modify the query configuration through the UI:
-- Change sorting by clicking column headers
-- Add/remove filters using the filter panel
-- Show/hide joined columns in the column visibility menu
+Users can adjust what they see through the UI:
+- Change sorting by clicking column headers — this replaces the default `sort`
+- Add/remove their own filters using the filter panel — these are applied on top of `query.filter`, which stays in effect
+- Apply a [filter preset](/resource/metadata#filter_presets)
 
-Their preferences are saved in local storage and persist across sessions.
+Their sort and filters are kept in the page URL, so they can be bookmarked or shared; they aren't saved anywhere else.
+
+### Operators by Column Type
+
+The filter panel offers operators based on the column's type:
+
+| Column type | Operators |
+|-------------|-----------|
+| Text (incl. `EMAIL`, `URL`, `TEL`, `json`, `time`, `FILE`, `AVATAR`) | Contains, Does not contain, Is, Is not, Is empty, Is not empty |
+| Number (incl. `RATING`, `PERCENTAGE`, `DURATION`) | Is, Is not, Is less than, Is less than or equal to, Is greater than, Is greater than or equal to, Is between, Is empty, Is not empty |
+| Date / timestamp | Is, Is not, Is before, Is after, Is on or before, Is on or after, Is between, Is relative to today, Is empty, Is not empty |
+| Enum | Has any of, Has none of, Is empty, Is not empty |
+| Boolean | Is, Is not |
+| UUID | Is, Is not, Is empty, Is not empty |
+
+Date filters work on whole days: "Is 2024-03-01" matches any time on that day, and "Is on or before" includes the whole day. For text columns, "Is empty" also matches empty strings (`''`), not just nulls.
 
 ## Performance Considerations
 
@@ -521,7 +498,8 @@ CREATE INDEX idx_tasks_user_id ON tasks(user_id);
 - Consider creating a view for complex joins:
 
 ```sql
-CREATE VIEW tasks_with_accounts AS
+CREATE VIEW tasks_with_accounts
+WITH (security_invoker = true) AS
 SELECT
   t.*,
   a.name as account_name,
@@ -529,9 +507,10 @@ SELECT
 FROM tasks t
 LEFT JOIN supasheet.users a ON t.user_id = a.id;
 
--- Use the view as a resource instead
+-- Use the view as a resource instead (views are only listed with "display": "block")
 COMMENT ON VIEW tasks_with_accounts IS '{
-  "icon": "ListTodo"
+  "icon": "ListTodo",
+  "display": "block"
 }';
 ```
 

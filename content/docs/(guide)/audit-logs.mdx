@@ -14,8 +14,6 @@ Supasheet ships a built-in audit-logging system that records every `INSERT`, `UP
 
 Both read directly from `supasheet.audit_logs` — there's no wrapper function or per-table permission to grant. Access is a plain `SELECT` grant on the table (already held by `authenticated`, and so by every role) plus two RLS policies: `x-admin` sees every row; anyone else only sees rows where `created_by = auth.uid()` — i.e. their own actions, not everyone else's activity on the same table or record. See [Authorization](/authorization#no-separate-audit-or-comment-permission) for how this fits into the rest of the access model.
 
-The schema is defined in `supabase/migrations/20250928062812_audit_logs.sql`.
-
 ## What Gets Tracked
 
 For every audited mutation, a row is appended to `supasheet.audit_logs` with:
@@ -26,15 +24,15 @@ For every audited mutation, a row is appended to `supasheet.audit_logs` with:
 | `created_at` (timestamptz) | When the change happened |
 | `operation` | `INSERT` / `UPDATE` / `DELETE` |
 | `schema_name`, `table_name` | Where the change happened |
-| `record_id` | The primary key of the affected row |
+| `record_id` | The affected row's key column value, as text (see [Enabling Audit Logging](#enabling-audit-logging-on-a-table)) |
 | `created_by` (uuid) | The user who made the change (resolved from `auth.uid()`) |
-| `role` (`text`) | The user's role at the time of the change (whatever string was in `raw_app_meta_data->>'role'`) |
-| `user_type` | `'real_user'` or `'system'` (background / service-role writes) |
-| `old_data` (jsonb) | Snapshot before the change (for UPDATE / DELETE) |
-| `new_data` (jsonb) | Snapshot after the change (for INSERT / UPDATE) |
+| `role` (`text`) | The database role the change ran as (`current_user` at the time of the change) |
+| `user_type` | `'real_user'`, or `'system'` when `auth.uid()` is null (no signed-in user, e.g. migrations or background jobs) |
+| `old_data` (jsonb) | INSERT: null. UPDATE: only the changed columns, old values. DELETE: the full row |
+| `new_data` (jsonb) | INSERT: the full row. UPDATE: only the changed columns, new values. DELETE: null |
 | `changed_fields` (text[]) | Columns whose values differ (UPDATE only) |
-| `is_error`, `error_message`, `error_code` | Optional error context |
-| `metadata` (jsonb) | Extra context — open for your own use |
+| `is_error`, `error_message`, `error_code` | Optional error context; the built-in trigger never sets these (`is_error` defaults to `false`) |
+| `metadata` (jsonb) | The built-in trigger stores `trigger_name`, `trigger_when`, and `trigger_level` |
 
 A set of indexes (`created_at`, `created_by`, `role`, `operation`, `schema_name + table_name`, `record_id`, partial on `is_error`, GIN on `metadata`) keeps queries fast even with large volumes.
 
@@ -50,10 +48,20 @@ CREATE TRIGGER audit_tasks
   EXECUTE FUNCTION supasheet.audit_trigger_function();
 ```
 
-The generic single-trigger form above is the recommended pattern (matches the example domains in `supabase/examples/`). You can also create three separate triggers if you only want a subset.
+The generic single-trigger form above is the recommended pattern. You can also list only the operations you want (e.g. `AFTER UPDATE OR DELETE`).
+
+`record_id` is read from the row's `id` column. If the key column has another name, pass it as the trigger argument:
+
+```sql
+CREATE TRIGGER audit_order_lines
+  AFTER INSERT OR UPDATE OR DELETE
+  ON store.order_lines
+  FOR EACH ROW
+  EXECUTE FUNCTION supasheet.audit_trigger_function('line_id');
+```
 
 <Callout type="info">
-For `DELETE`, the trigger captures the row state in `old_data` automatically using the standard `OLD` record exposed to row-level triggers.
+For `DELETE`, the trigger captures the full row in `old_data` using the standard `OLD` record. For `UPDATE`, only changed columns are stored, so an update that changes nothing still writes an entry, with `old_data`, `new_data`, and `changed_fields` all `null`.
 </Callout>
 
 ## Who Can See the Audit Trail
@@ -99,7 +107,7 @@ WHERE schema_name = 'desk'
   AND operation = 'UPDATE'
 ORDER BY created_at;
 
--- Errors that hit any audited table
+-- Entries flagged as errors (only rows your own code inserted with is_error = true)
 SELECT * FROM supasheet.audit_logs WHERE is_error;
 ```
 
@@ -138,7 +146,7 @@ CREATE TABLE store.products (
   id UUID PRIMARY KEY DEFAULT extensions.uuid_generate_v4(),
   name TEXT NOT NULL,
   price NUMERIC(10, 2),
-  status product_status NOT NULL DEFAULT 'draft',
+  status store.product_status NOT NULL DEFAULT 'draft',
   created_at TIMESTAMPTZ DEFAULT now(),
   updated_at TIMESTAMPTZ DEFAULT now()
 );

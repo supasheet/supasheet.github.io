@@ -17,7 +17,7 @@ This guide shows you how to create a complete feature in Supasheet from scratch.
 - File attachments
 
 <Callout type="info">
-This example is based on the actual `tasks` migration in the Supasheet source code.
+For a larger, runnable module that exercises every feature, see `supabase/demo.sql` in the Supasheet repo (load it locally with `pnpm demo`).
 </Callout>
 
 ## The Complete Workflow
@@ -71,7 +71,7 @@ There's no permission enum to register up front — access is just Postgres `GRA
 
 - Table: `tasks` (select, insert, update, delete)
 - Views: `user_tasks`, `task_report` (select)
-- Dashboard widgets: `task_summary`, `task_completion_rate`, `tasks_by_status`, `task_urgent_count`, `task_list_simple`, `active_tasks_simple`, `task_list_detailed`, `task_analytics_detailed` (select)
+- Dashboard widgets: `task_summary`, `task_completion_rate`, `tasks_by_status`, `task_urgent_count`, `task_list_simple`, `task_list_detailed` (select)
 - Charts: `task_trend_area`, `task_priority_bar`, `task_completion_line`, `task_status_pie`, `task_metrics_radar` (select)
 
 <Callout type="warn">
@@ -89,10 +89,10 @@ Create your main table with proper structure:
 CREATE TABLE tasks (
     id UUID PRIMARY KEY DEFAULT extensions.uuid_generate_v4(),
     title VARCHAR(500) NOT NULL,
-    description RICH_TEXT,
+    description supasheet.RICH_TEXT,
     status task_status DEFAULT 'pending',
     priority task_priority DEFAULT 'medium',
-    cover FILE,
+    cover supasheet.FILE,
 
     -- User association
     user_id UUID DEFAULT auth.uid() REFERENCES supasheet.users(id) ON DELETE CASCADE,
@@ -106,14 +106,14 @@ CREATE TABLE tasks (
     is_important BOOLEAN DEFAULT false,
 
     -- Progress tracking
-    completion PERCENTAGE,
-    duration DURATION,
+    completion supasheet.PERCENTAGE,
+    duration supasheet.DURATION,
 
     -- File tracking
-    attachments FILE,
+    attachments supasheet.FILE,
 
     -- Customization
-    color COLOR,
+    color supasheet.COLOR,
     notes TEXT,
 
     -- Audit fields
@@ -136,7 +136,7 @@ CREATE INDEX idx_tasks_priority ON public.tasks (priority);
 ```
 
 <Callout type="info">
-Supasheet uses custom domain types like `FILE`, `RICH_TEXT`, `PERCENTAGE`, `DURATION`, and `COLOR` for enhanced UI rendering. The table comment contains JSON metadata that configures the UI display, views, and query options.
+Supasheet uses custom domain types like `FILE`, `RICH_TEXT`, `PERCENTAGE`, `DURATION`, and `COLOR` for enhanced UI rendering. They live in the `supasheet` schema, which isn't on the migration `search_path`, so always schema-qualify them (`supasheet.FILE`). The table comment contains JSON metadata that configures the UI display, views, and query options.
 </Callout>
 
 </Step>
@@ -587,7 +587,7 @@ CREATE TRIGGER audit_[table]_update AFTER UPDATE ON [table] FOR EACH ROW EXECUTE
 CREATE TRIGGER audit_[table]_delete BEFORE DELETE ON [table] FOR EACH ROW EXECUTE FUNCTION supasheet.audit_trigger_function();
 
 -- 10. Refresh the meta layer (IMPORTANT!)
--- supasheet.tables/columns/views/materialized_views are materialized views,
+-- supasheet.tables/columns/views/materialized_views/functions are materialized views,
 -- not live introspection — nothing updates them until you call this.
 select supasheet.refresh_metadata();
 

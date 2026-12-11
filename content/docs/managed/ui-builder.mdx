@@ -1,63 +1,104 @@
 ---
-title: UI Builder
-description: Configure resources, views, forms, and filters visually
+title: Builder
+description: Modules, resources, metadata, views, row actions, and forms
 ---
 
 import { Callout } from 'fumadocs-ui/components/callout';
 
 ## Overview
 
-In self-hosted Supasheet, you shape the UI by writing metadata as SQL comments on tables and columns (see [Resource Metadata](/resource/metadata)). The managed platform replaces that with a **visual builder**: structured forms that write the same metadata for you. The hosted frontend picks up changes immediately.
+In self-hosted Supasheet you shape the app by writing SQL and metadata comments (see [Resource Metadata](/resource/metadata)). The platform's builder writes the same SQL and comments for you through structured editors, shows the SQL before it runs, and refreshes Supasheet's metadata afterwards, so the hosted app picks up changes on its next load.
 
-Open any table in the builder to configure it. Everything below is point-and-click unless noted.
+Each project opens on an **Overview** with a rail of sections: Dashboard, Charts, Reports, Templates, Forms, Resources, Storage, and Access control. Every section works per **module**; switch modules with the picker in the section's panel.
 
-## Resource Settings
+<Callout title="Structure, never rows">
+The builder changes structure: tables, columns, views, functions, grants, policies, and comments. It never inserts, updates, or deletes individual rows. Data previews are read-only, and forms and row actions are authored here but run only in your Supasheet app.
+</Callout>
 
-Per table you control:
+## Modules
 
-- **Display** — show or hide the resource in the app.
-- **Icon & collapsible group** — the sidebar icon (any Lucide icon name) and the collapsible section it appears under.
-- **Singleton** — treat the table as a single record (e.g. site settings) instead of a list.
-- **Primary view** — which view type opens by default.
+A module is a plain Postgres schema. On the Overview you can create, rename, and drop modules. Creating one:
+
+- runs `create schema`, revokes everything from `public`, and grants `usage` to the roles you choose;
+- creates the `<module>.users` view of `supasheet.users`, so foreign keys to users display names;
+- refreshes Supasheet's metadata and exposes the schema through the Data API.
+
+Renaming and dropping keep the Data API settings in sync. `public` can't be renamed or dropped.
+
+## Resources
+
+**Resources** lists the module's tables, then its views. The panel's **+** menu creates a table, a view, or an enum type.
+
+### Creating a table
+
+**New table** is a step-by-step editor; nothing is written until **Create** on the last step:
+
+1. **Basics**: name, display name, description, and icon (written to the table comment), plus Supasheet's conventions when your project has them: a uuid `id`, a `user_id` owner, `created_at`/`updated_at` with `supasheet.set_updated_at()`, and the audit trigger.
+2. **Columns**: a column builder with Postgres types, Supasheet's domains (email, file, avatar, …), and the module's enums. File columns take upload options (accepted types, maximum size, maximum files).
+3. **Constraints & indexes**: unique constraints across columns, check constraints, and indexes.
+4. **Access**: grants per role, row level security, and starter policies. Defaults follow the [Authorization](/authorization) guide: `authenticated` gets select, insert, and update; `x-admin` gets delete.
+5. **Review**: the full SQL.
+
+### Creating a view
+
+**New view** has Basics (name, a **Materialized** checkbox, display fields, `security_invoker`, and whether it's listed), Definition (the query, with a preview), Access, and Review.
+
+### Resource tabs
+
+A table opens on these tabs:
+
+| Tab | What it does |
+|---|---|
+| **Data** | Read-only preview, sortable, up to 500 rows |
+| **Columns** | Add, edit, rename, and drop columns |
+| **Constraints** | Primary, unique, check, and foreign keys, including keys that reference this table |
+| **Indexes** | Create and drop indexes |
+| **Triggers** | Enable, disable, and drop triggers; add Supasheet's audit and `updated_at` triggers |
+| **Access** | Role privileges, row level security, and policies |
+| **Metadata** | The table and column comments ([below](#metadata)) |
+| **Query** | Default query and filter presets ([below](#query-and-filter-presets)) |
+| **Views** | Kanban, calendar, gallery, list, tree, and gantt ([below](#views)) |
+| **Actions** | Row actions ([below](#row-actions)) |
+| **Settings** | Rename or drop |
+
+A view has Data, Definition (its query, columns, and a materialized view's indexes), Access, Metadata, Query, Views, Actions, and Settings. Editing a view drops and recreates it, keeping its grants and comment. See [Database Management](/managed/database-management) for structure changes.
+
+## Metadata
+
+The **Metadata** tab edits everything in [Resource Metadata](/resource/metadata) with a live preview of the create, edit, and record pages:
+
+- **Resource**: name, icon, listing, sidebar group, singleton, inline form, links.
+- **Form sections** per mode (create, update, read), quick create, and metadata columns.
+- **Behavior**: show, require, or lock fields based on other fields' values, evaluated in the preview.
+- **Lookups**: fill fields and filter dropdowns from a chosen foreign key.
+- **Record page**: heading, badges, related tabs, and timelines.
+- **Columns**: label, help text, icon, aggregate, value styles, and upload options.
+
+Each builder can switch to raw JSON. Saving writes only the keys the editor owns and keeps everything else in the comment.
+
+## Query and Filter Presets
+
+The **Query** tab edits the resource's default `query` (selected columns, sort, filters, and joins to related tables) and its `filter_presets`. The preview runs the default query, optionally with a preset applied. Default filters and presets follow the app's rules described in [Query](/resource/query): for example, `like` in the default query means *starts with*, while in a preset it means *contains*.
 
 ## Views
 
-Every resource gets the spreadsheet-style grid view automatically, with in-cell editing for users who can update the table. On top of that you can add any of the five alternate view types and map your columns to their slots:
+The **Views** tab configures the alternate views users switch between in the app, and which one opens first (`primary_view`). The spreadsheet grid is always available.
 
-| View | Field mappings |
+| View | Fields |
 |---|---|
-| **Kanban** | group (column that defines lanes), title, description, badge |
-| **Calendar** | date or start/end date, title, badge |
-| **Gallery** | cover image, title, description, extra fields |
-| **List** | title, description, secondary text |
-| **Tree** | parent (self-referencing column), title |
+| **Kanban** | Group by, title, description, badge, date |
+| **Calendar** | Title, start, end, badge (colours the event) |
+| **Gallery** | Cover, title, description, badge |
+| **List** | Title, description, two extra fields |
+| **Tree** | Parent, title, secondary |
+| **Gantt** | Title, start, end, group by, progress (0 to 100), badge (colours the bar) |
 
-Users switch between configured views from the resource toolbar in the hosted app.
+Only list views follow paths into joins such as `users.name`. The editor blocks missing ids and required fields, and warns about combinations the app can't render, such as a gallery cover that is a file or avatar column (the app only shows plain image URLs), or a tree or gantt view on a resource without a primary key. See [Views](/resource/views).
 
-## Filter Presets
+## Row Actions
 
-Define named, one-click filters — for example "My open tickets" or "Due this week". Each preset has a name, description, icon, and a set of filter rules (column, operator, value). Presets appear in the resource toolbar.
+The **Actions** tab authors row actions: functions in the resource's module whose comment is `{"type": "action", "resource": …}`. The editor writes the `create function` statement, sets its comment and grants, and shows how the app fills each argument from the row: an argument named after a column (with or without a `p_` prefix) receives that column's value, others use their default, and an argument with neither blocks saving. A preview renders the record page's action menu and the exact call. Actions run only in the app. See [Actions](/resource/actions).
 
-## Form Sections & Fields
+## Forms
 
-Control how create, edit, and detail forms are laid out:
-
-- **Sections** — group fields into titled, optionally collapsible sections with icons, or split them across tabs.
-- **Per-mode fields** — choose which fields appear on create, update, and read separately.
-- **Quick create** — a reduced field set for fast inline entry.
-- **Inline form** — edit records in place instead of the side sheet.
-
-## Conditional Behavior & Lookups
-
-Two low-code features cover most dynamic-form needs:
-
-- **Field behavior** — make a field *visible*, *required*, or *read-only* based on conditions on other fields (e.g. show `refund_reason` only when `status = 'refunded'`).
-- **Lookups** — when a user picks a foreign-key value, auto-fill related fields and filter dependent dropdowns (e.g. picking a customer fills their default currency and limits the projects list to theirs).
-
-## Query Configuration
-
-Tune what the resource loads by default: sort order, selected columns, base filters, and joins. This maps directly to the query the frontend sends to your Data API.
-
-<Callout title="It's still your schema">
-The builder edits presentation metadata only. Your table definitions, constraints, and RLS policies remain plain PostgreSQL — see [Database Management](/managed/database-management) for editing those, or the [Guide](/database-schema) for the underlying concepts.
-</Callout>
+**Forms** are custom forms backed by a function: its arguments are the fields, and arguments without a default are required. The editor writes the whole function, checks it (in a transaction that's rolled back) before saving, then sets the comment and grants. It also edits sections, relations, behavior, lookups, the icon, and the success message, with a live preview. **Test run** calls the saved function read-only, so a form that writes fails before changing anything. See [Forms](/resource/forms).

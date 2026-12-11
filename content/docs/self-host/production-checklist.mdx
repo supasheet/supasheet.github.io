@@ -43,6 +43,8 @@ description: Essential checks before going live
   - Restore procedure tested
 
 - [ ] **`supasheet` schema exposed** via PostgREST (`[api].schemas` includes `supasheet` and every domain schema you use)
+- [ ] **Custom Access Token Hook** enabled with `supasheet.custom_access_token` (Authentication → Hooks), so a user's `app_metadata.role` reaches the JWT
+- [ ] **Edge Functions deployed** — the `admin-*` functions (`supabase functions deploy`) that back Core → Users
 - [ ] **Grants seeded** — every table, view, chart, dashboard, report, and template has an explicit `GRANT` to the roles that should see it
 - [ ] At least one user holds the **`x-admin`** role
 - [ ] **Public sign-ups** are off (the default) — or deliberately on, with nothing granted to `authenticated` that self-registered users must not see ([Sign-ups](/user-management#sign-ups))
@@ -58,7 +60,6 @@ description: Essential checks before going live
   - Templates apply and create the expected rows
   - Comments post and load with the right permissions
   - Notifications bell updates and `mark all read` works
-  - SQL editor only accepts read-only queries
 
 - [ ] **Responsive Design**
   - Mobile, tablet, and desktop tested
@@ -76,7 +77,7 @@ description: Essential checks before going live
 - [ ] **Admin flows**
   - Create / invite / update / delete users via Edge Functions
   - Assign / revoke roles
-  - Permission matrix updates flow into the UI
+  - `GRANT`/`REVOKE` changes are reflected in the UI for each role
 
 ## Launch
 

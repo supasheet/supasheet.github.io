@@ -17,7 +17,7 @@ Self-hosting Supasheet gives you complete control:
 
 | Layer | Stack |
 |-------|-------|
-| App | React 19.2 + Vite 7 |
+| App | React 19 + Vite (via Vite+) |
 | Routing | TanStack Router (file-based, type-safe) |
 | Data fetching | TanStack Query 5 |
 | Forms | TanStack Form |
@@ -30,7 +30,7 @@ Self-hosting Supasheet gives you complete control:
 | Drag & drop | dnd-kit |
 | Tree view | `@headless-tree/react` |
 | Backend | Supabase (Auth, Postgres, Storage, Edge Functions) |
-| Build output | Static SPA in `dist/` |
+| Build output | Static SPA in `dist/` (the repo serves it from a Cloudflare Worker, `worker.js`) |
 
 ## Project Structure
 
@@ -42,11 +42,12 @@ supasheet/
 │   │   ├── index.tsx           # Entry redirect
 │   │   ├── auth/               # Sign-in, sign-up, MFA, password reset
 │   │   ├── account/            # Profile, security, identities, roles & permissions
-│   │   ├── core/               # Users, audit_logs, notifications
+│   │   ├── core/               # Users, audit_logs
+│   │   ├── ai/                 # AI page (needs VITE_SUPASHEET_PLATFORM)
 │   │   ├── storage/            # File browser per bucket
 │   │   └── $schema/            # Dynamic schema: overview, resource, form, dashboard, chart, report, template
 │   ├── components/             # Feature modules
-│   │   ├── ui/                 # shadcn/ui primitives (data-grid.tsx re-exports react-data-grid)
+│   │   ├── ui/                 # shadcn/ui primitives
 │   │   ├── layouts/            # App shell, sidebar, header, notifications
 │   │   ├── resource/           # CRUD: grid (react-data-grid), forms, cells, fields, detail, sheets, comments, audit, list/tree
 │   │   ├── data-table/         # Dice UI data table (TanStack Table v9), toolbars, selection bar
@@ -59,32 +60,37 @@ supasheet/
 │   │   ├── template/           # Template selector & apply dialog
 │   │   ├── storage/            # File browser, upload, rename
 │   │   ├── users/              # Admin users UI
-│   │   └── account/ auth/ audit-logs/ ai/ shared/ misc/  # Account & auth pages, audit log table, AI query bar, shared bits
+│   │   └── account/ auth/ audit-logs/ ai/ shared/  # Account & auth pages, audit log table, AI page, shared bits
 │   ├── hooks/                  # Permissions, user, data-table, mobile, etc.
 │   ├── lib/                    # Utilities + types
 │   │   ├── supabase/           # Client + per-domain data functions
 │   │   ├── database-meta.types.ts  # TableMetadata, ColumnMetadata, view types
 │   │   └── database.types.ts   # GENERATED — supabase gen types
-│   └── config/                 # Constants (METADATA_COLUMNS, filter operators, …)
+│   └── config/                 # Constants (METADATA_COLUMNS, SYSTEM_SCHEMAS)
 ├── supabase/
-│   ├── migrations/             # Ordered SQL (meta, users, roles, audit, storage, notifications, templates, comments…)
+│   ├── migrations/             # 15 ordered SQL files (meta, users, roles, audit, storage, notifications, templates, comments…)
 │   ├── functions/              # Deno edge functions (admin-*)
-│   └── examples/               # 12 reference domains (desk, crm, hr, finance, inventory, …)
-└── public/                     # Static assets
+│   ├── examples/               # 12 reference domains (desk, crm, hr, finance, inventory, …)
+│   ├── demo.sql                # One demo module exercising every feature (`pnpm demo`)
+│   └── seed.sql                # Local seed users, loaded by `supabase db reset`
+├── public/                     # Static assets
+├── worker.js                   # Cloudflare Worker that serves dist/
+└── wrangler.toml               # Worker config used by `pnpm run deploy`
 ```
 
 ## Deployment Options
 
-Supasheet builds to a static SPA — anywhere that can serve static files with SPA fallback works:
+Supasheet builds to a static SPA — anywhere that can serve static files with SPA fallback works. The repo itself deploys to Cloudflare Workers (`wrangler.toml` + `worker.js`):
 
 | Target | Notes |
 |--------|-------|
+| **Cloudflare Workers** | The repo's own setup — `pnpm run deploy` builds and runs `wrangler deploy` |
 | **Vercel** | One-click static site, env vars in dashboard |
 | **Netlify** | Built-in SPA redirect support |
 | **Cloudflare Pages** | Edge-deployed, free tier generous |
 | **Render / Railway / Fly** | Static or container deployment |
 | **Docker + nginx** | Self-managed container or k8s |
-| **VPS + nginx / Caddy** | Plain `npm run build` and serve `dist/` |
+| **VPS + nginx / Caddy** | Plain `pnpm build` and serve `dist/` |
 | **S3 + CloudFront** / **GCS + Cloud CDN** | Standard cloud static hosting |
 
 The Supabase backend (Auth, Postgres, Storage, Edge Functions) runs on Supabase Cloud or your self-hosted Supabase stack.
@@ -92,8 +98,9 @@ The Supabase backend (Auth, Postgres, Storage, Edge Functions) runs on Supabase 
 ## Prerequisites
 
 - **Supabase project** — cloud or self-hosted
-- **Node.js 18+** — for building the SPA
-- **Supabase CLI** — `npm install -g supabase` (used for migrations and type generation)
+- **Node.js 22.18+ or 24.11+** — for building the SPA
+- **pnpm** — the repo's package manager (`pnpm-lock.yaml`)
+- **Supabase CLI** — installed as a dev dependency and run as `pnpm supabase` (used for migrations and type generation)
 - **Git** — to clone the repo
 
 ## Quick Start
@@ -102,49 +109,51 @@ The Supabase backend (Auth, Postgres, Storage, Edge Functions) runs on Supabase 
 git clone https://github.com/supasheet/supasheet.git
 cd supasheet
 
-npm install
+pnpm install
 
 # 1. Environment
-cp .env.example .env
-# Edit .env with VITE_SUPABASE_URL + VITE_SUPABASE_PUBLISHABLE_KEY
+cp .env.example .env.local
+# Edit .env.local with VITE_SUPABASE_URL + VITE_SUPABASE_PUBLISHABLE_KEY
 
 # 2. (Optional) local Supabase
-npx supabase start
+pnpm supabase start
 
 # 3. Apply migrations
-npx supabase db push                # cloud
+pnpm supabase db push                # cloud
 # or
-npx supabase db reset               # local — drops & re-applies
+pnpm supabase db reset               # local — drops & re-applies
 
 # 4. Regenerate types after schema changes
-npx supabase gen types typescript --local \
+pnpm supabase gen types typescript --local \
   --schema public --schema supasheet \
   > src/lib/database.types.ts
 
 # 5. Dev server
-npm run dev
+pnpm dev
 ```
 
 ## Available Scripts
 
 ```bash
-npm run dev         # Start Vite dev server on port 3000
-npm run build       # Production build → dist/
-npm run preview     # Preview the production build locally
-npm run typecheck   # tsc --noEmit
-npm run lint        # ESLint
-npm run format      # Prettier --check
-npm run check       # Prettier --write + ESLint --fix
-npm run test        # Vitest
+pnpm dev            # Start the dev server on port 3000
+pnpm build          # Production build → dist/
+pnpm preview        # Preview the production build locally
+pnpm typecheck      # tsc --noEmit
+pnpm lint           # Oxlint (vp lint)
+pnpm format         # Formatting check (vp fmt --check)
+pnpm check          # Format + lint fix (vp check --fix)
+pnpm run deploy     # vp build && wrangler deploy (Cloudflare Worker)
+pnpm demo           # Load supabase/demo.sql into the local database
+pnpm demo:reset     # supabase db reset, then pnpm demo
 
-npx supabase start  # Boot the local Supabase stack
-npx supabase stop   # Tear it down
+pnpm supabase start # Boot the local Supabase stack
+pnpm supabase stop  # Tear it down
 ```
 
 ## Next Steps
 
 - **[Prerequisites](/self-host/prerequisites)** — System requirements
-- **[Environment Variables](/self-host/environment-variables)** — All `VITE_*` variables
+- **[Environment Variables](/self-host/environment-variables)** — All `VITE_*` variables and Edge Function secrets
 - **[Database Setup](/self-host/database-setup)** — Apply migrations + expose schemas
-- **[Deployment](/self-host/deployment)** — Deploy to Vercel, Netlify, Cloudflare, Docker, or a VPS
+- **[Deployment](/self-host/deployment)** — Deploy to Cloudflare Workers, Vercel, Netlify, Docker, or a VPS
 - **[Production Checklist](/self-host/production-checklist)** — Pre-launch checks

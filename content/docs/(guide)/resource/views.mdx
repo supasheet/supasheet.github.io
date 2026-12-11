@@ -73,6 +73,8 @@ Cards grouped into columns by a single enum / text field.
 | `date` | no | Date column shown in the card footer |
 | `read_only` | no | When `true`, disables drag-and-drop between columns — the board becomes view-only |
 
+When `group` is an enum column, every enum value gets a column even if it has no cards; rows with a null group land in an "Uncategorized" column. Dropping a card in another column updates that row's `group` column. The badge and column headers take their icon and colour from the column's [enum metadata](/resource/metadata#enum-columns).
+
 ```sql
 COMMENT ON TABLE desk.tasks IS '{
   "icon": "ListTodo",
@@ -93,7 +95,7 @@ COMMENT ON TABLE desk.tasks IS '{
 
 ### Calendar
 
-Renders records as events on a calendar. Supports day, week, and month layouts.
+Renders records as events on a calendar. Supports month, week, day, and agenda layouts.
 
 | Field | Required | Purpose |
 |-------|----------|---------|
@@ -101,8 +103,10 @@ Renders records as events on a calendar. Supports day, week, and month layouts.
 | `title` | yes | Column shown as the event title |
 | `start_date` | yes | Event start (date / timestamptz column) |
 | `end_date` | no | Event end — if omitted the event is treated as a single-day item |
-| `badge` | no | Column rendered as a styled badge on the event |
+| `badge` | no | Column whose value picks the event's colour (each distinct value gets its own colour; the value itself is not shown) |
 | `read_only` | no | When `true`, disables drag-to-move, resize, and click-to-create — the calendar becomes view-only |
+
+Rows with no `start_date` value are skipped. Resizing an event needs `end_date`. Clicking an empty day opens the new-record form with `start_date` pre-filled; clicking an event opens the record's detail page. Both need a primary key, so on a database view the calendar is display-only.
 
 ```sql
 COMMENT ON TABLE desk.projects IS '{
@@ -126,10 +130,14 @@ Card grid with cover images, ideal for product catalogues and media libraries.
 | Field | Required | Purpose |
 |-------|----------|---------|
 | `type` | yes | Must be `"gallery"` |
-| `cover` | yes | `FILE` / `AVATAR` column to use as the card image |
+| `cover` | yes | Text column holding an image URL (e.g. a `URL` column) to use as the card image |
 | `title` | yes | Column shown as the card title |
 | `description` | no | Secondary text under the title |
 | `badge` | no | Status / category badge |
+
+<Callout type="warn">
+The cover value is used directly as the image's `src`. `FILE` and `AVATAR` columns store file objects, not URLs, so they render as the empty placeholder — point `cover` at a column that contains a plain image URL.
+</Callout>
 
 ```sql
 COMMENT ON TABLE store.products IS '{
@@ -167,6 +175,8 @@ COMMENT ON TABLE blog.authors IS '{
 }';
 ```
 
+The list view is the only view that follows dotted paths such as `user.email` — they read into an object embedded by a [`query.join`](/resource/query#joins) (here, a join aliased `user`). Every other view type takes plain column names of the row; a dotted path there renders as empty.
+
 ### Tree
 
 Renders a hierarchy by following a self-referencing foreign key (or any column that stores the parent's primary key).
@@ -177,6 +187,8 @@ Renders a hierarchy by following a self-referencing foreign key (or any column t
 | `parent` | yes | Column that references the parent record |
 | `title` | yes | Column displayed as the node label |
 | `secondary` | no | Subtle text rendered next to the title |
+
+The tree matches `parent` values against the resource's primary key (the first one, for a composite key). A row whose parent is null or isn't among the loaded rows is shown at the top level. Selecting a node opens the record in a side sheet. A resource without a primary key — including every database view — shows "Tree view requires a primary key" instead of a tree.
 
 ```sql
 COMMENT ON TABLE hr.departments IS '{
@@ -207,8 +219,8 @@ Renders records as schedulable bars on a day/week/month/quarter/year timeline, o
 | `start_date` | yes | Bar start (date / timestamptz column) |
 | `end_date` | yes | Bar end (date / timestamptz column) |
 | `group` | no | Column to group rows by (typically an enum) — omit for a flat list of rows |
-| `progress` | no | Numeric column (0–100) rendered as a fill inside the bar |
-| `badge` | no | Column that drives the bar's colour |
+| `progress` | no | Numeric column (0–100) rendered as a fill inside the bar. The value must be a number; it is rounded and clamped to 0–100, so a 0–1 fraction shows as (almost) empty |
+| `badge` | no | Column whose value picks the bar's colour (the value itself is not shown) |
 | `read_only` | no | When `true`, disables drag-to-reschedule and resize — the gantt becomes view-only |
 
 ```sql
@@ -224,7 +236,7 @@ COMMENT ON TABLE desk.projects IS '{
 ```
 
 <Callout type="info">
-Rows without both a `start_date` and `end_date` value are skipped — every record needs a real date range to appear on the timeline. Use Calendar instead if your data only has a single date (or an optional end date).
+Rows without both a `start_date` and `end_date` value are skipped — every record needs a real date range to appear on the timeline. Use Calendar instead if your data only has a single date (or an optional end date). Bars are keyed by the primary key, so a resource without one (such as a database view) shows no bars.
 </Callout>
 
 ## Choosing the Default View
@@ -241,13 +253,17 @@ Rows without both a `start_date` and `end_date` value are skipped — every reco
 }
 ```
 
-If `primary_view` is omitted, the resource opens in the built-in Grid View. There's no `id` for the Grid View itself — `primary_view` can only name one of the `views` entries. Opening the resource's root URL (`/$schema/resource/$resource`) redirects straight to this default view (or to the single record, for a [singleton](#singleton-resources)).
+If `primary_view` is omitted, or doesn't match the `id` of any entry in `views`, the resource opens in the built-in Grid View. `grid` is reserved as the Grid View's own id in the view switcher — don't use it as the `id` of one of your `views` entries, or that view can't be selected. Opening the resource's root URL (`/$schema/resource/$resource`) redirects straight to this default view (or to the single record, for a [singleton](#singleton-resources)).
 
 ## Inline Editing (Side Sheets)
 
-Every view supports an inline editor that slides in from the side. When a user clicks a card (Kanban, Gallery, List, Calendar, Gantt), opens a row from the grid, or expands a node in the tree, the editor opens in-place — you don't need to navigate to a separate detail page.
+Records can open in an editor that slides in from the side instead of on a separate detail page:
 
-Inline editing uses the field sections defined in the [metadata `fields.sections`](/resource/metadata) configuration.
+- **Tree** — selecting a node always opens the record in a side sheet.
+- **Grid and List** — opening a row uses the side sheet when the table sets [`inline_form: true`](#inline-child-forms); otherwise it navigates to the detail page. The same flag makes the **New record** button open a sheet.
+- **Kanban, Gallery, Calendar, Gantt** — clicking a card, event or bar always navigates to the record's detail page.
+
+The side sheet lists every editable field in a single column; it doesn't use [`fields.sections`](/resource/metadata#fieldssections) or the `visible` / `required` / `read_only` rules of `fields.behavior` — those apply to the full-page forms and the detail page.
 
 ## Singleton Resources
 
@@ -273,7 +289,7 @@ COMMENT ON TABLE blog.blog_settings IS '{
 
 Junction / detail tables (e.g. `order_items`, `purchase_order_items`) are rendered inside their parent record's detail page automatically, based on the foreign-key relationship — no metadata flag required. Rows inside that tab always open in an inline slide-over ("sheet") rather than navigating to a separate page.
 
-`inline_form: true` is a related but separate opt-in: it makes the table's *own* standalone views (grid/kanban/etc.) use the same sheet overlay too, for the case where the table is ever browsed directly instead of through its parent's tab. Combine it with `"display": "none"` to also hide the table from the schema's resource list — the two settings are independent, but commonly paired for junction/line-item tables:
+`inline_form: true` is a related but separate opt-in: it makes the table's *own* grid, list view, and New record button use the same sheet overlay too, for the case where the table is ever browsed directly instead of through its parent's tab. Combine it with `"display": "none"` to also hide the table from the schema's resource list — the two settings are independent, but commonly paired for junction/line-item tables:
 
 ```sql
 COMMENT ON TABLE store.order_items IS '{

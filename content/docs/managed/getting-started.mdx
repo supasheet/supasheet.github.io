@@ -1,6 +1,6 @@
 ---
 title: Getting Started
-description: Sign up with your Supabase project and go live in minutes
+description: Sign in, connect Supabase, and put your first project online
 ---
 
 import { Step, Steps } from 'fumadocs-ui/components/steps';
@@ -8,68 +8,85 @@ import { Callout } from 'fumadocs-ui/components/callout';
 
 ## Before You Start
 
-You need a **Supabase project** (any plan, including the free tier). If you don't have one yet, create it at [supabase.com](https://supabase.com) first — the platform connects to existing projects; it does not create them for you.
+You need a **Supabase project** (any plan, including the free tier). The platform connects to existing projects; it doesn't create them. If you don't have one, create it at [supabase.com](https://supabase.com) first.
 
 <Steps>
 <Step>
-### Sign In with Supabase
+### Sign In
 
-Go to [supasheet.app](https://supasheet.app) and click **Sign in**. Authentication uses Supabase OAuth — there is no separate password to manage. You'll be asked to authorize Supasheet to access your organization, so the platform can list your projects and run the installation on your behalf.
+Go to [supasheet.app](https://supasheet.app) and sign in with **GitHub**. There is no separate password.
 </Step>
 
 <Step>
-### Pick a Project
+### Start Your Free Trial
 
-After signing in you land on the dashboard, which lists every project in your Supabase organization. Choose the project you want to turn into a Supasheet app.
+On **Projects**, click **Start 7-day free trial**. Checkout runs through Polar and needs no card. The trial includes one hosted project. See [Plans & Billing](/managed/plans-and-trial).
+
+You can connect projects without a plan, but opening a project's builder needs an active trial or subscription.
+</Step>
+
+<Step>
+### Connect Supabase
+
+Click **Add project**. Supabase asks you to authorize Supasheet for your organization and, where offered, to choose which projects it may use. The projects you grant appear on **Projects**.
+
+To add or remove projects later, use **Manage projects**, which runs the same Supabase consent again. Supabase's consent screen is the only place projects are chosen.
 </Step>
 
 <Step>
 ### Install Supasheet
 
-Click **Install**. The installer runs three steps and streams progress as it goes:
+Open the project. Until it's hosted, the project shows an install screen instead of the builder. Click **Install Supasheet**. The installer runs three steps and streams progress:
 
-1. **Edge functions** — deploys the admin functions used for user management (create, invite, update, delete users, and magic-link generation).
-2. **Migrations** — applies the official Supasheet SQL migrations to your database: the `supasheet` meta schema, roles and permissions, dashboards, charts, reports, audit logs, storage, notifications, templates, and comments.
-3. **Data API** — exposes the `supasheet` schema through your project's Data API so the frontend can read its configuration, wires up the custom access token hook, and — unless you untick **Disable public sign-ups** — turns off public sign-ups so only users you create or invite can sign in.
+1. **Edge functions**: deploys the admin functions the app uses to manage users (create, invite, update, delete, set role, list, and generate sign-in links).
+2. **Migrations**: applies the 15 Supasheet migrations in order: the `supasheet` schema, roles and permissions, dashboards, charts, reports, audit logs, storage, notifications, templates, comments, and the rest. The first failure stops the run.
+3. **Data API and auth**: exposes the `supasheet` schema through the Data API, enables the custom access token hook, turns off public sign-ups (unless you untick **Disable public sign-ups**), and publishes the app's configuration so `<ref>.supasheet.app` can load.
+
+When the install finishes, the project is **hosted** and counts toward your plan's limit.
 
 <Callout type="warn" title="Sign-ups">
 Leave **Disable public sign-ups** checked unless this Supabase project's own app needs open registration. Supasheet grants most access to the `authenticated` role, so with sign-ups open anyone who registers gets it. You can change this later in the Supabase dashboard (Authentication → Sign In / Providers). See [Sign-ups](/user-management#sign-ups).
 </Callout>
 
 <Callout type="info">
-These are the same migrations as the open-source repository, applied through the Supabase Management API. Nothing proprietary is written into your database.
+These are the same migrations and functions as the open-source repository, applied through the Supabase Management API. Nothing proprietary is written into your database.
 </Callout>
+
+If Supasheet is already installed (for example with the self-host CLI), the screen offers **Host project** instead: it publishes the configuration and uses one hosted slot. A partly installed project offers to retry; installing over it drops the incomplete `supasheet` schema first.
 </Step>
 
 <Step>
 ### (Optional) Load Demo Data
 
-If you're evaluating, load the demo dataset to explore resources, dashboards, and charts with realistic content. You can remove it later, or uninstall Supasheet entirely with **Drop** — your own tables are never touched.
+After the install, the dialog offers **Seed demo data**: a `demo` module (a studio with clients, projects, and tasks) with resources, views, dashboards, and charts to explore.
+</Step>
+
+<Step>
+### Create Your First User
+
+Public sign-ups are off, so create the first user in the Supabase dashboard (Authentication → Users) and give them the `x-admin` role by setting `{"role": "x-admin"}` in their `app_metadata` (the SQL is in [User Management](/user-management)). From then on, that admin manages users inside the app.
 </Step>
 
 <Step>
 ### Open Your App
 
-Click **Open** to launch the hosted frontend:
-
-```
-https://<your-project-ref>.supasheet.app
-```
-
-Sign in with a user from your Supabase project's auth. Since sign-ups are off, create your first user from the platform's **Users** page (or the Supabase dashboard) and give them the `x-admin` role. From here, everything in the [Guide](/quickstart) about how resources, dashboards, and permissions behave applies equally to the hosted app.
+Open `https://<your-project-ref>.supasheet.app` (the link is on the project's Overview) and sign in. Everything in the [Guide](/quickstart) about resources, dashboards, and permissions applies to the hosted app.
 </Step>
 
 <Step>
 ### Start Building
 
-Head back to the platform and open your project's builder to configure how your data is presented — no code required for most of it:
+Back on the platform, the project opens on its **Overview** with the sections in the left rail:
 
-- [UI Builder](/managed/ui-builder) — resources, views, forms, filters
-- [Charts, Dashboards & Reports](/managed/charts-dashboards-reports) — SQL-backed visualizations
-- [Administration](/managed/administration) — users, roles, storage, branding
+- [Builder](/managed/ui-builder): modules, resources, metadata, views, actions, forms
+- [Dashboards, Charts & Reports](/managed/charts-dashboards-reports)
+- [Database Management](/managed/database-management): table structure, enum types, storage
+- [Access Control](/managed/administration): roles and per-module privileges
 </Step>
 </Steps>
 
 ## Keeping Things in Sync
 
-If you rename your project or rotate its anon key in Supabase, use **Sync** from the dashboard to refresh the hosted frontend's configuration.
+- **Sync from Supabase** (on the project's menu or Overview) refreshes its name and region, and republishes the app configuration if the publishable key changed.
+- If Supabase revokes the platform's access, the project shows **Reconnect Supabase**.
+- **Delete Supasheet** on the Overview removes the install: after you type the project name to confirm, it drops the `supasheet` schema (with the module objects that depend on it, which the dialog lists), turns off the access token hook, removes `supasheet` from the Data API, deletes the edge functions, and takes the hosted app offline. Your own tables that don't depend on Supasheet stay.

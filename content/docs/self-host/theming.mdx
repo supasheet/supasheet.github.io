@@ -15,7 +15,6 @@ Supasheet uses **OKLCH color space** for better perceptual uniformity and color 
 
 ```css
 :root {
-  --radius: 0.625rem;
   --background: oklch(1 0 0);
   --foreground: oklch(0.145 0 0);
   --card: oklch(1 0 0);
@@ -34,11 +33,12 @@ Supasheet uses **OKLCH color space** for better perceptual uniformity and color 
   --border: oklch(0.922 0 0);
   --input: oklch(0.922 0 0);
   --ring: oklch(0.708 0 0);
-  --chart-1: var(--color-blue-300);
-  --chart-2: var(--color-blue-500);
-  --chart-3: var(--color-blue-600);
-  --chart-4: var(--color-blue-700);
-  --chart-5: var(--color-blue-800);
+  --chart-1: oklch(0.87 0 0);
+  --chart-2: oklch(0.556 0 0);
+  --chart-3: oklch(0.439 0 0);
+  --chart-4: oklch(0.371 0 0);
+  --chart-5: oklch(0.269 0 0);
+  --radius: 0.625rem;
   --sidebar: oklch(0.985 0 0);
   --sidebar-foreground: oklch(0.145 0 0);
   --sidebar-primary: oklch(0.205 0 0);
@@ -47,14 +47,6 @@ Supasheet uses **OKLCH color space** for better perceptual uniformity and color 
   --sidebar-accent-foreground: oklch(0.205 0 0);
   --sidebar-border: oklch(0.922 0 0);
   --sidebar-ring: oklch(0.708 0 0);
-  --surface: oklch(0.98 0 0);
-  --surface-foreground: var(--foreground);
-  --code: var(--surface);
-  --code-foreground: var(--surface-foreground);
-  --code-highlight: oklch(0.96 0 0);
-  --code-number: oklch(0.56 0 0);
-  --selection: oklch(0.145 0 0);
-  --selection-foreground: oklch(1 0 0);
 }
 
 .dark {
@@ -62,7 +54,7 @@ Supasheet uses **OKLCH color space** for better perceptual uniformity and color 
   --foreground: oklch(0.985 0 0);
   --card: oklch(0.205 0 0);
   --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.269 0 0);
+  --popover: oklch(0.205 0 0);
   --popover-foreground: oklch(0.985 0 0);
   --primary: oklch(0.922 0 0);
   --primary-foreground: oklch(0.205 0 0);
@@ -70,17 +62,17 @@ Supasheet uses **OKLCH color space** for better perceptual uniformity and color 
   --secondary-foreground: oklch(0.985 0 0);
   --muted: oklch(0.269 0 0);
   --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.371 0 0);
+  --accent: oklch(0.269 0 0);
   --accent-foreground: oklch(0.985 0 0);
   --destructive: oklch(0.704 0.191 22.216);
   --border: oklch(1 0 0 / 10%);
   --input: oklch(1 0 0 / 15%);
   --ring: oklch(0.556 0 0);
-  --chart-1: var(--color-blue-300);
-  --chart-2: var(--color-blue-500);
-  --chart-3: var(--color-blue-600);
-  --chart-4: var(--color-blue-700);
-  --chart-5: var(--color-blue-800);
+  --chart-1: oklch(0.87 0 0);
+  --chart-2: oklch(0.556 0 0);
+  --chart-3: oklch(0.439 0 0);
+  --chart-4: oklch(0.371 0 0);
+  --chart-5: oklch(0.269 0 0);
   --sidebar: oklch(0.205 0 0);
   --sidebar-foreground: oklch(0.985 0 0);
   --sidebar-primary: oklch(0.488 0.243 264.376);
@@ -88,15 +80,7 @@ Supasheet uses **OKLCH color space** for better perceptual uniformity and color 
   --sidebar-accent: oklch(0.269 0 0);
   --sidebar-accent-foreground: oklch(0.985 0 0);
   --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.439 0 0);
-  --surface: oklch(0.2 0 0);
-  --surface-foreground: oklch(0.708 0 0);
-  --code: var(--surface);
-  --code-foreground: var(--surface-foreground);
-  --code-highlight: oklch(0.27 0 0);
-  --code-number: oklch(0.72 0 0);
-  --selection: oklch(0.922 0 0);
-  --selection-foreground: oklch(0.205 0 0);
+  --sidebar-ring: oklch(0.556 0 0);
 }
 ```
 
@@ -141,15 +125,10 @@ Supasheet includes several color categories:
 - `sidebar-accent`, `sidebar-accent-foreground` - Sidebar highlights
 - `sidebar-border`, `sidebar-ring` - Sidebar borders and focus
 
-**Code & Surface Colors**
-- `surface`, `surface-foreground` - Secondary surface colors
-- `code`, `code-foreground` - Code block background
-- `code-highlight` - Code line highlights
-- `code-number` - Line numbers
-- `selection`, `selection-foreground` - Text selection
-
 **Chart Colors**
 - `chart-1` through `chart-5` - Data visualization colors
+
+The editable data grid (`react-data-grid`) is themed from these same variables through its `--rdg-*` variables on the `.rdg` class, also in `src/styles.css`.
 
 ### Customizing Colors
 
@@ -195,7 +174,7 @@ Custom brand colors:
   Secondary background
 </div>
 
-<button className="bg-destructive text-destructive-foreground">
+<button className="bg-destructive/10 text-destructive">
   Delete
 </button>
 
@@ -203,13 +182,9 @@ Custom brand colors:
   Sidebar content
 </aside>
 
-<div className="bg-surface text-surface-foreground">
-  Secondary surface
+<div className="bg-muted text-muted-foreground">
+  Muted surface
 </div>
-
-<pre className="bg-code text-code-foreground">
-  Code block
-</pre>
 ```
 
 ## Tailwind CSS v4 Configuration
@@ -218,40 +193,39 @@ Supasheet uses Tailwind CSS v4 with the `@theme inline` directive in `src/styles
 
 ```css
 @import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@import "@fontsource-variable/inter";
 
 @theme inline {
-  --breakpoint-3xl: 1600px;
-  --breakpoint-4xl: 2000px;
-  --font-sans: var(--font-sans);
-  --font-mono: var(--font-mono);
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
+  --font-heading: var(--font-sans);
+  --font-sans: "Inter Variable", sans-serif;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   /* ... other color mappings */
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
 }
 ```
 
 ## Custom Variants
 
-Supasheet includes custom Tailwind variants:
+Supasheet defines one custom Tailwind variant, for dark mode:
 
 ```css
 @custom-variant dark (&:is(.dark *));
-@custom-variant fixed (&:is(.layout-fixed *));
 ```
 
-Use them in your components:
+The theme provider adds the `light` or `dark` class to `<html>` (following the system preference in `auto` mode), so `dark:` utilities just work:
 
 ```tsx
 <div className="bg-white dark:bg-gray-900">
   Responsive to dark mode
-</div>
-
-<div className="relative fixed:absolute">
-  Changes based on layout type
 </div>
 ```
 
@@ -296,10 +270,12 @@ Use them in your components:
 
 ```css
 /* Good ✅ - Scoped to data attribute */
-[data-theme='custom'] {
+[data-brand='custom'] {
   --primary: oklch(0.5 0.2 240);
 }
 ```
+
+Avoid `data-theme` for this: the theme provider sets `data-theme="light"` or `"dark"` on `<html>` whenever a mode is picked explicitly.
 
 ### 4. Maintain Accessibility
 

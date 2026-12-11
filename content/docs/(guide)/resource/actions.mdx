@@ -14,7 +14,7 @@ There's no separate permissions field for actions — visibility is driven entir
 ## How It Works
 
 1. Write a `plpgsql` or `sql` function that performs the operation. Its first argument is typically the record's primary key.
-2. Tag the function with a JSON comment: `type: "action"`, `resource: "<table_or_view_name>"`, plus a display `name` and any optional fields below.
+2. Create it in the **same schema** as the resource and tag it with a JSON comment: `type: "action"`, `resource: "<table_or_view_name>"`, plus a display `name` and any optional fields below.
 3. `REVOKE ALL` on the function, then `GRANT EXECUTE` directly to the roles that should be able to run it.
 4. Supasheet lists the action on every record of that resource for any user whose role can execute the function — nothing else to wire up.
 
@@ -65,9 +65,9 @@ type RowActionMeta = {
   type: "action"
   resource: string      // table/view name this action attaches to
   name: string           // Button / menu-item label
-  description?: string
+  description?: string   // accepted, but not displayed
   icon?: string          // Lucide icon
-  variant?: "default" | "destructive" | "outline" | "secondary" | "ghost"
+  variant?: "default" | "destructive" | "outline" | "secondary" | "ghost"  // only "destructive" changes styling
   confirm?: { title?: string; description?: string }
   visible?: FieldCondition[]     // same shape as fields.behavior.visible — see Metadata
   success_message?: string
@@ -75,13 +75,13 @@ type RowActionMeta = {
 }
 ```
 
-`resource` must match the table/view name exactly — it's how Supasheet knows which resource's rows should show the action; it does not need to match the function's own schema (a function can live in a different schema than the resource it acts on).
+`resource` must match the table/view name exactly — it's how Supasheet knows which resource's rows should show the action. Supasheet only looks for actions in the resource's **own schema**: an action for `demo.projects` must be a function in the `demo` schema. A function in another schema is never listed, even if its `resource` matches.
 
 ## Argument Resolution
 
 When an action runs, Supasheet fills in the function's arguments from the current row automatically — you don't write any client code to wire this up.
 
-For each parameter in the function's signature, Supasheet strips a leading `p_` (if present) and looks for a column of that name on the row, case-insensitively. A match is passed through as-is; a parameter with **no** matching column is simply omitted from the call, so the function's own SQL `DEFAULT` takes over.
+Supasheet reads the parameter names from the function's argument list (the first word of each comma-separated argument). For each parameter it strips a leading `p_` (if present) and looks for a column of that name on the row, case-insensitively — so both `p_id` and `id` fill from the row's `id` column. A match is passed through as-is; a parameter with **no** matching column is simply omitted from the call, so the function's own SQL `DEFAULT` takes over.
 
 ```sql
 -- p_id      -> resolved from the row's `id` column
@@ -148,7 +148,7 @@ Set `confirm` to require an explicit confirmation step before the function runs 
 "confirm": {"title": "Cancel this project?", "description": "This sets the project status to cancelled."}
 ```
 
-`title` falls back to `"<name>?"` and `description` is optional. `variant: "destructive"` colors both the trigger and the confirm button red.
+`title` falls back to `"<name>?"` and `description` is optional. The confirm button is labelled with the action's `name`. `variant: "destructive"` colors both the trigger and the confirm button red; every other `variant` value renders the same as `default`.
 
 ## Feedback & Refresh
 
@@ -179,7 +179,7 @@ Behind the scenes, the UI calls:
 SELECT * FROM supasheet.get_actions('demo', 'projects');
 ```
 
-This returns every function in the `demo` schema whose comment has `"type": "action"` and `"resource": "projects"`, filtered to those the current user (`has_function_privilege`) can actually execute. It's defined in `supabase/migrations/99999999999999_meta.sql`.
+This returns every function in the `demo` schema whose comment has `"type": "action"` and `"resource": "projects"`, filtered to those the current user (`has_function_privilege`) can actually execute. Functions in other schemas are not searched.
 
 ## Practical Examples
 
@@ -243,7 +243,7 @@ Once published, the action disappears from that row — `visible` re-evaluates a
 
 ## Best Practices
 
-- **Name parameters `p_<column_name>`.** That's what Supasheet's row-to-argument matching keys off; anything else won't auto-fill from the record.
+- **Name parameters `p_<column_name>` (or just `<column_name>`).** Matching strips `p_` and compares the rest to the row's columns, case-insensitively; any other name won't auto-fill from the record.
 - **Give every non-row parameter a `DEFAULT`.** There's no UI for prompting arbitrary input today, only row columns and enum pickers.
 - **Use `visible` instead of letting the function fail.** Hide actions that don't apply to the record's current state rather than surfacing a Postgres error.
 - **Reach for `confirm` on anything destructive or hard to reverse.** Pair it with `variant: "destructive"`.

@@ -1,36 +1,31 @@
 ---
-title: Administration
-description: Users, roles, storage, and app configuration
+title: Access Control
+description: Roles and per-module privileges
 ---
+
+## Roles
+
+Supasheet roles are native Postgres roles, and permissions are real `GRANT`s (see [Authorization](/authorization)). Most projects only need the roles every install has: `anon` (not signed in), `authenticated` (every signed-in user), and `x-admin` (admin). Create custom roles when signed-in users need a finer split.
+
+**Access control** (in the project's rail) lists custom roles, then the built-in ones. **New role** creates a `nologin` role that inherits `authenticated`, so it starts with what every signed-in user can do. Custom roles can be deleted.
+
+## Module Privileges
+
+Access control works per module, like the other sections. A module's page shows which roles can use it. A role's page edits:
+
+- **Usage** on the module's schema.
+- **Select, insert, update, and delete** on each table and view.
+
+Privileges a role gets through another role show as inherited. Changes are saved together from the bar at the bottom of the page and take effect in the app immediately.
+
+Per-table privileges, row level security, and policies are also on each resource's **Access** tab (see [Database Management](/managed/database-management#tables)).
 
 ## Users
 
-Manage your app's users from the platform — backed by the admin edge functions installed into your project:
+Users are managed inside your Supasheet app by an `x-admin` (create, invite, set role, update, and delete), using the edge functions the install deploys. See [User Management](/user-management). Each user holds one role, stored in `app_metadata.role`; a role change takes effect on the user's next sign-in or token refresh, because the role travels in the JWT.
 
-- **Create and invite** users (invites and magic links included).
-- **Update** profiles and credentials.
-- **Delete** users.
-
-These are the same capabilities described in [User Management](/user-management), operated from the platform UI instead of the self-hosted admin pages. Public sign-ups are off by default (an install option), so this is how people get access — see [Sign-ups](/user-management#sign-ups).
-
-## Roles & Permissions
-
-Supasheet roles are native Postgres roles, and permissions are real `GRANT`s (see [Authorization](/authorization)). Most projects need only the roles every install already has: `anon` (not signed in), `authenticated` (every signed-in user, including users with no role assigned), and `x-admin` (super-admin). Create custom roles only when signed-in users need a finer split. The platform gives you:
-
-- **Roles** — create and delete custom roles. A new role inherits what's granted to `authenticated` and nothing more.
-- **Table privileges** — which role can select / insert / update / delete each table, including column-level grants, from the table's Security tab.
-- **View privileges** — the same, per SQL view and materialized view.
-- **User roles** — the one role each user holds (stored in `app_metadata.role`).
-
-Privilege changes take effect immediately in the hosted app. A user's role change takes effect on their next sign-in or token refresh, because the role travels in the JWT.
-
-## Storage
-
-Manage your project's storage from the same place:
-
-- **Buckets** — create and configure public, personal, and per-resource buckets.
-- **Policies** — bucket-scoped access policies, mirroring the RLS-based model described in [File Storage](/storage).
+The first admin is created in the Supabase dashboard, as described in [Getting Started](/managed/getting-started#create-your-first-user).
 
 ## App Configuration
 
-Branding and behavior settings — app name, description, and other key-value settings grouped by section — are edited visually and stored in your project's `supasheet.configs` table, exactly as in [App Configuration](/app-configuration). Your hosted app at `https://<ref>.supasheet.app` reflects them on the next load.
+App name, description, and other settings live in your project's `supasheet.configs` table. Set them with SQL, as described in [App Configuration](/app-configuration); the hosted app reads them on its next load.

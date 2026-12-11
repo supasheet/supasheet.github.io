@@ -5,11 +5,14 @@ description: Generate reports from SQL queries
 
 ## Overview
 
-Reports in Supasheet are SQL views in the `public` schema with JSON metadata in comments. To display a report, you need to:
+Each module (schema) lists its reports at `/<schema>/report`. A report is a plain SQL view in that schema with JSON metadata in its comment, shown as a paginated table with filtering, sorting and export. To display a report, you need to:
 
-1. Create a view in the `public` schema
+1. Create a view in the module's schema, `with (security_invoker = true)` so the viewer's RLS applies
 2. Add JSON metadata comment with `type: "report"`
 3. Grant permissions on the view (revoke all, then grant select to the roles that should see it)
+4. Run `select supasheet.refresh_metadata();` so Supasheet picks up the view and its columns
+
+The schema must be exposed through the Data API. Only plain views are discovered; a materialized view with a `report` comment won't appear.
 
 ## Creating Reports
 
@@ -17,21 +20,26 @@ Reports in Supasheet are SQL views in the `public` schema with JSON metadata in 
 
 ```sql
 -- Step 1: Create view
-create or replace view public.task_report
-with(security_invoker = true) as
+create or replace view desk.task_report
+with (security_invoker = true) as
 select
-  a.name as account_name,
+  u.name as account_name,
   t.*
-from tasks t
-join supasheet.users a on t.user_id = a.id;
+from desk.tasks t
+left join desk.users u on t.user_id = u.id;
 
 -- Step 2: Add metadata comment
-comment on view public.task_report is '{"type": "report", "name": "Task Summary", "description": "Summary of active tasks"}';
+comment on view desk.task_report is '{"type": "report", "name": "Task Summary", "description": "Summary of active tasks"}';
 
 -- Step 3: Grant permissions (revoke all, then grant select — authenticated = every signed-in user)
-revoke all on public.task_report from authenticated, service_role;
-grant select on public.task_report to authenticated;
+revoke all on desk.task_report from public, anon, authenticated, service_role;
+grant select on desk.task_report to authenticated;
+
+-- Step 4: Refresh Supasheet's catalog
+select supasheet.refresh_metadata();
 ```
+
+`desk.users` is a same-schema replica view of `supasheet.users` (see [Cross-Schema Joins](/resource/query#cross-schema-joins)). RLS on `supasheet.users` lets non-admin users read only their own row, so use a `left join` to keep rows whose user isn't visible; their `account_name` comes back `null`.
 
 **Report Comment Metadata:**
 - `type` - Must be "report"
@@ -42,22 +50,22 @@ grant select on public.task_report to authenticated;
 ### Detailed Report with Joins
 
 ```sql
-CREATE VIEW public.order_details AS
-SELECT
+create view store.order_details_report
+with (security_invoker = true) as
+select
   o.id as order_id,
   o.created_at as order_date,
-  u.email as customer_email,
-  u.name as customer_name,
+  c.email as customer_email,
+  c.name as customer_name,
   p.name as product_name,
   oi.quantity,
   oi.price,
   (oi.quantity * oi.price) as line_total,
   o.status
-FROM orders o
-JOIN users u ON o.customer_id = u.id
-JOIN order_items oi ON o.id = oi.order_id
-JOIN products p ON oi.product_id = p.id
-ORDER BY o.created_at DESC;
+from store.orders o
+join store.customers c on o.customer_id = c.id
+join store.order_items oi on o.id = oi.order_id
+join store.products p on oi.product_id = p.id;
 ```
 
 ## Report Types
@@ -67,16 +75,16 @@ ORDER BY o.created_at DESC;
 Aggregated data:
 
 ```sql
-CREATE VIEW public.monthly_summary AS
-SELECT
-  DATE_TRUNC('month', created_at) as month,
-  COUNT(*) as total_orders,
-  SUM(total) as total_revenue,
-  AVG(total) as avg_order_value,
-  COUNT(DISTINCT customer_id) as unique_customers
-FROM orders
-GROUP BY month
-ORDER BY month DESC;
+create view store.monthly_summary_report
+with (security_invoker = true) as
+select
+  date_trunc('month', created_at)::date as month,
+  count(*) as total_orders,
+  sum(total) as total_revenue,
+  avg(total) as avg_order_value,
+  count(distinct customer_id) as unique_customers
+from store.orders
+group by 1;
 ```
 
 ### Detail Reports
@@ -84,19 +92,19 @@ ORDER BY month DESC;
 Row-level data:
 
 ```sql
-CREATE VIEW public.customer_orders AS
-SELECT
-  u.id as customer_id,
-  u.email,
-  u.name,
-  u.created_at as signup_date,
+create view store.customer_orders_report
+with (security_invoker = true) as
+select
+  c.id as customer_id,
+  c.email,
+  c.name,
+  c.created_at as signup_date,
   o.id as order_id,
   o.created_at as order_date,
   o.total,
   o.status
-FROM users u
-LEFT JOIN orders o ON u.id = o.customer_id
-ORDER BY u.created_at DESC, o.created_at DESC;
+from store.customers c
+left join store.orders o on c.id = o.customer_id;
 ```
 
 ### Analytical Reports
@@ -104,76 +112,44 @@ ORDER BY u.created_at DESC, o.created_at DESC;
 Complex analysis:
 
 ```sql
-CREATE VIEW public.customer_ltv_analysis AS
-SELECT
-  u.id,
-  u.email,
-  u.name,
-  u.created_at as signup_date,
-  COUNT(o.id) as total_orders,
-  SUM(o.total) as lifetime_value,
-  AVG(o.total) as avg_order_value,
-  MIN(o.created_at) as first_order_date,
-  MAX(o.created_at) as last_order_date,
-  MAX(o.created_at) - MIN(o.created_at) as customer_lifespan,
-  CASE
-    WHEN MAX(o.created_at) >= NOW() - INTERVAL '30 days' THEN 'Active'
-    WHEN MAX(o.created_at) >= NOW() - INTERVAL '90 days' THEN 'At Risk'
-    ELSE 'Churned'
-  END as status
-FROM users u
-LEFT JOIN orders o ON u.id = o.customer_id
-GROUP BY u.id, u.email, u.name, u.created_at
-ORDER BY lifetime_value DESC NULLS LAST;
+create view store.customer_ltv_report
+with (security_invoker = true) as
+select
+  c.id,
+  c.email,
+  c.name,
+  c.created_at as signup_date,
+  count(o.id) as total_orders,
+  sum(o.total) as lifetime_value,
+  avg(o.total) as avg_order_value,
+  min(o.created_at) as first_order_date,
+  max(o.created_at) as last_order_date,
+  case
+    when max(o.created_at) >= now() - interval '30 days' then 'Active'
+    when max(o.created_at) >= now() - interval '90 days' then 'At Risk'
+    else 'Churned'
+  end as status
+from store.customers c
+left join store.orders o on c.id = o.customer_id
+group by c.id, c.email, c.name, c.created_at;
 ```
 
-## Parameterized Reports
+## Filtering and Sorting
 
-### Date Range Reports
+Reports have no SQL parameters: the app queries the view directly and applies the filters, sort and pagination the user picks in the table toolbar. Write the view to return every row a viewer may need, and let them filter in the UI. An `order by` in the view only sets the default order before the user sorts.
 
-```sql
-CREATE VIEW public.sales_by_date_range AS
-SELECT
-  DATE(created_at) as date,
-  COUNT(*) as orders,
-  SUM(total) as revenue
-FROM orders
-WHERE created_at >= COALESCE(
-  (current_setting('app.report_start_date', true))::DATE,
-  NOW() - INTERVAL '30 days'
-)
-AND created_at < COALESCE(
-  (current_setting('app.report_end_date', true))::DATE,
-  NOW()
-)
-GROUP BY date
-ORDER BY date;
-
--- Usage:
--- SET app.report_start_date = '2024-01-01';
--- SET app.report_end_date = '2024-01-31';
-```
-
-### Filtered Reports
+For a fixed window, put it in the view:
 
 ```sql
-CREATE VIEW public.orders_by_status AS
-SELECT
-  o.id,
-  o.created_at,
-  u.email as customer,
-  o.total,
-  o.status
-FROM orders o
-JOIN users u ON o.customer_id = u.id
-WHERE o.status = COALESCE(
-  current_setting('app.filter_status', true),
-  o.status
-)
-ORDER BY o.created_at DESC;
-
--- Usage:
--- SET app.filter_status = 'completed';
+create view store.sales_last_30_days_report
+with (security_invoker = true) as
+select
+  created_at::date as date,
+  count(*) as orders,
+  sum(total) as revenue
+from store.orders
+where created_at >= now() - interval '30 days'
+group by created_at::date;
 ```
 
 ## User-Specific Reports
@@ -181,36 +157,34 @@ ORDER BY o.created_at DESC;
 ### Personal Reports
 
 ```sql
-CREATE VIEW public.my_orders AS
-SELECT
+create view store.my_orders_report
+with (security_invoker = true) as
+select
   id,
   created_at,
   total,
   status
-FROM orders
-WHERE customer_id = auth.uid()
-ORDER BY created_at DESC;
+from store.orders
+where customer_id = auth.uid();
 ```
 
 ### Role-Based Reports
 
+Restrict who sees a report with grants, and which rows they see with RLS on the underlying tables:
+
 ```sql
-CREATE VIEW public.sales_rep_performance AS
-SELECT
-  sr.id as rep_id,
-  sr.name as rep_name,
-  COUNT(o.id) as total_orders,
-  SUM(o.total) as total_revenue,
-  AVG(o.total) as avg_order_value
-FROM users sr
-LEFT JOIN orders o ON sr.id = o.sales_rep_id
-WHERE sr.role = 'sales_rep'
-  AND (
-    sr.id = auth.uid()  -- Own data
-    OR (SELECT role FROM users WHERE id = auth.uid()) = 'admin'  -- Or admin
-  )
-GROUP BY sr.id, sr.name
-ORDER BY total_revenue DESC NULLS LAST;
+create view store.sales_rep_performance_report
+with (security_invoker = true) as
+select
+  o.sales_rep_id,
+  count(o.id) as total_orders,
+  sum(o.total) as total_revenue,
+  avg(o.total) as avg_order_value
+from store.orders o
+group by o.sales_rep_id;
+
+revoke all on store.sales_rep_performance_report from public, anon, authenticated, service_role;
+grant select on store.sales_rep_performance_report to "x-admin";
 ```
 
 ## Financial Reports
@@ -218,70 +192,62 @@ ORDER BY total_revenue DESC NULLS LAST;
 ### Revenue Reports
 
 ```sql
-CREATE VIEW public.revenue_breakdown AS
-SELECT
-  DATE_TRUNC('month', created_at) as month,
-  SUM(total) as gross_revenue,
-  SUM(total * 0.03) as processing_fees,  -- 3% fee example
-  SUM(cost) as cost_of_goods,
-  SUM(total - (total * 0.03) - cost) as net_profit
-FROM orders
-WHERE created_at >= NOW() - INTERVAL '12 months'
-GROUP BY month
-ORDER BY month DESC;
+create view store.revenue_breakdown_report
+with (security_invoker = true) as
+select
+  date_trunc('month', created_at)::date as month,
+  sum(total) as gross_revenue,
+  sum(total * 0.03) as processing_fees,  -- 3% fee example
+  sum(cost) as cost_of_goods,
+  sum(total - (total * 0.03) - cost) as net_profit
+from store.orders
+where created_at >= now() - interval '12 months'
+group by 1;
 ```
 
 ### Invoice Report
 
 ```sql
-CREATE VIEW public.invoices AS
-SELECT
+create view store.invoices_report
+with (security_invoker = true) as
+select
   i.invoice_number,
   i.created_at as invoice_date,
   i.due_date,
   c.name as customer_name,
   c.email as customer_email,
-  c.billing_address,
   i.subtotal,
   i.tax_amount,
   i.total,
   i.status,
-  CASE
-    WHEN i.status = 'paid' THEN i.paid_at
-    WHEN i.due_date < NOW() THEN 'OVERDUE'
-    ELSE NULL
-  END as payment_info
-FROM invoices i
-JOIN customers c ON i.customer_id = c.id
-ORDER BY i.created_at DESC;
+  case
+    when i.status = 'paid' then 'Paid ' || to_char(i.paid_at, 'YYYY-MM-DD')
+    when i.due_date < now() then 'OVERDUE'
+  end as payment_info
+from store.invoices i
+join store.customers c on i.customer_id = c.id;
 ```
 
 ## Inventory Reports
 
 ```sql
-CREATE VIEW public.inventory_status AS
-SELECT
+create view store.inventory_status_report
+with (security_invoker = true) as
+select
   p.id,
   p.name,
   p.sku,
   p.category,
   p.stock_quantity,
   p.reorder_level,
-  CASE
-    WHEN p.stock_quantity = 0 THEN 'Out of Stock'
-    WHEN p.stock_quantity <= p.reorder_level THEN 'Low Stock'
-    ELSE 'In Stock'
-  END as status,
+  case
+    when p.stock_quantity = 0 then 'Out of Stock'
+    when p.stock_quantity <= p.reorder_level then 'Low Stock'
+    else 'In Stock'
+  end as status,
   p.unit_cost,
   (p.stock_quantity * p.unit_cost) as inventory_value
-FROM products p
-ORDER BY
-  CASE
-    WHEN p.stock_quantity = 0 THEN 1
-    WHEN p.stock_quantity <= p.reorder_level THEN 2
-    ELSE 3
-  END,
-  p.name;
+from store.products p;
 ```
 
 ## Customer Reports
@@ -289,45 +255,40 @@ ORDER BY
 ### Cohort Analysis
 
 ```sql
-CREATE VIEW public.cohort_analysis AS
-SELECT
-  DATE_TRUNC('month', u.created_at) as cohort_month,
-  DATE_TRUNC('month', o.created_at) as order_month,
-  EXTRACT(MONTH FROM AGE(o.created_at, u.created_at)) as months_since_signup,
-  COUNT(DISTINCT o.customer_id) as customers,
-  SUM(o.total) as revenue
-FROM users u
-LEFT JOIN orders o ON u.id = o.customer_id
-WHERE u.created_at >= NOW() - INTERVAL '12 months'
-GROUP BY cohort_month, order_month
-ORDER BY cohort_month, order_month;
+create view store.cohort_analysis_report
+with (security_invoker = true) as
+select
+  date_trunc('month', c.created_at)::date as cohort_month,
+  date_trunc('month', o.created_at)::date as order_month,
+  count(distinct o.customer_id) as customers,
+  sum(o.total) as revenue
+from store.customers c
+left join store.orders o on c.id = o.customer_id
+where c.created_at >= now() - interval '12 months'
+group by 1, 2;
 ```
 
 ### Customer Segmentation
 
 ```sql
-CREATE VIEW public.customer_segments AS
-SELECT
-  u.id,
-  u.email,
-  u.name,
-  COUNT(o.id) as order_count,
-  SUM(o.total) as lifetime_value,
-  MAX(o.created_at) as last_order_date,
-  CASE
-    WHEN SUM(o.total) >= 5000 THEN 'VIP'
-    WHEN SUM(o.total) >= 1000 THEN 'Premium'
-    WHEN SUM(o.total) >= 100 THEN 'Regular'
-    ELSE 'Bronze'
-  END as segment,
-  CASE
-    WHEN MAX(o.created_at) >= NOW() - INTERVAL '30 days' THEN 'Active'
-    WHEN MAX(o.created_at) >= NOW() - INTERVAL '90 days' THEN 'At Risk'
-    ELSE 'Inactive'
-  END as activity_status
-FROM users u
-LEFT JOIN orders o ON u.id = o.customer_id
-GROUP BY u.id, u.email, u.name;
+create view store.customer_segments_report
+with (security_invoker = true) as
+select
+  c.id,
+  c.email,
+  c.name,
+  count(o.id) as order_count,
+  sum(o.total) as lifetime_value,
+  max(o.created_at) as last_order_date,
+  case
+    when sum(o.total) >= 5000 then 'VIP'
+    when sum(o.total) >= 1000 then 'Premium'
+    when sum(o.total) >= 100 then 'Regular'
+    else 'Bronze'
+  end as segment
+from store.customers c
+left join store.orders o on c.id = o.customer_id
+group by c.id, c.email, c.name;
 ```
 
 ## Performance Reports
@@ -335,73 +296,41 @@ GROUP BY u.id, u.email, u.name;
 ### Product Performance
 
 ```sql
-CREATE VIEW public.product_performance AS
-SELECT
+create view store.product_performance_report
+with (security_invoker = true) as
+select
   p.id,
   p.name,
   p.category,
-  COUNT(DISTINCT oi.order_id) as times_ordered,
-  SUM(oi.quantity) as units_sold,
-  SUM(oi.quantity * oi.price) as gross_revenue,
-  SUM(oi.quantity * p.cost) as cost,
-  SUM(oi.quantity * (oi.price - p.cost)) as gross_profit,
-  ROUND(
-    SUM(oi.quantity * (oi.price - p.cost))::NUMERIC /
-    NULLIF(SUM(oi.quantity * oi.price), 0) * 100,
+  count(distinct oi.order_id) as times_ordered,
+  sum(oi.quantity) as units_sold,
+  sum(oi.quantity * oi.price) as gross_revenue,
+  sum(oi.quantity * (oi.price - p.cost)) as gross_profit,
+  round(
+    sum(oi.quantity * (oi.price - p.cost))::numeric /
+    nullif(sum(oi.quantity * oi.price), 0) * 100,
     2
   ) as profit_margin_pct
-FROM products p
-LEFT JOIN order_items oi ON p.id = oi.product_id
-LEFT JOIN orders o ON oi.order_id = o.id
-WHERE o.created_at >= NOW() - INTERVAL '90 days' OR o.created_at IS NULL
-GROUP BY p.id, p.name, p.category
-ORDER BY gross_revenue DESC NULLS LAST;
+from store.products p
+left join store.order_items oi on p.id = oi.product_id
+group by p.id, p.name, p.category;
 ```
 
 ## Export Formats
 
-Reports can be exported in multiple formats:
+The report table's export button downloads **CSV**, **TSV** or **JSON**. It exports the rows currently loaded on the page (the current page, after filters and sort), or only the selected rows if any are selected.
 
-### CSV Export
-```sql
--- Optimized for CSV export
-CREATE VIEW public.csv_export_orders AS
-SELECT
-  id::TEXT,
-  created_at::TEXT,
-  customer_email,
-  total::TEXT,
-  status
-FROM orders
-ORDER BY created_at DESC;
-```
+Column names become the export headers, so name columns the way you want them to read:
 
-### Excel-Friendly Format
 ```sql
--- Formatted for Excel
-CREATE VIEW public.excel_sales AS
-SELECT
-  TO_CHAR(created_at, 'YYYY-MM-DD HH24:MI:SS') as "Order Date",
+create view store.sales_export_report
+with (security_invoker = true) as
+select
+  to_char(created_at, 'YYYY-MM-DD HH24:MI:SS') as "Order Date",
   customer_email as "Customer Email",
-  TO_CHAR(total, 'FM$999,999,990.00') as "Order Total",
-  INITCAP(status) as "Status"
-FROM orders;
-```
-
-## Scheduled Reports
-
-### Daily Summary
-
-```sql
-CREATE VIEW public.daily_summary AS
-SELECT
-  CURRENT_DATE as report_date,
-  COUNT(*) as total_orders,
-  SUM(total) as total_revenue,
-  AVG(total) as avg_order_value,
-  COUNT(DISTINCT customer_id) as unique_customers
-FROM orders
-WHERE DATE(created_at) = CURRENT_DATE;
+  to_char(total, 'FM$999,999,990.00') as "Order Total",
+  initcap(status::text) as "Status"
+from store.orders;
 ```
 
 ## Performance Tips
@@ -409,44 +338,44 @@ WHERE DATE(created_at) = CURRENT_DATE;
 ### Use Indexes
 
 ```sql
-CREATE INDEX orders_created_at_idx ON orders(created_at);
-CREATE INDEX orders_customer_id_idx ON orders(customer_id);
-CREATE INDEX order_items_order_id_idx ON order_items(order_id);
-```
-
-### Limit Results
-
-```sql
-CREATE VIEW public.recent_1000_orders AS
-SELECT *
-FROM orders
-ORDER BY created_at DESC
-LIMIT 1000;
+create index orders_created_at_idx on store.orders(created_at);
+create index orders_customer_id_idx on store.orders(customer_id);
+create index order_items_order_id_idx on store.order_items(order_id);
 ```
 
 ### Materialized Views
 
+Materialized views aren't listed as reports. Compute into one and expose it through a plain view:
+
 ```sql
-CREATE MATERIALIZED VIEW public.monthly_stats AS
-SELECT
-  DATE_TRUNC('month', created_at) as month,
-  COUNT(*) as orders,
-  SUM(total) as revenue
-FROM orders
-GROUP BY month;
+create materialized view store.monthly_stats as
+select
+  date_trunc('month', created_at)::date as month,
+  count(*) as orders,
+  sum(total) as revenue
+from store.orders
+group by 1;
+
+create view store.monthly_stats_report
+with (security_invoker = true) as
+select * from store.monthly_stats;
+
+comment on view store.monthly_stats_report is '{"type": "report", "name": "Monthly Stats", "description": "Orders and revenue per month"}';
 
 -- Refresh daily
-REFRESH MATERIALIZED VIEW public.monthly_stats;
+refresh materialized view store.monthly_stats;
 ```
+
+Grant `select` on both the materialized view and the report view.
 
 ## PDF Reports with Handlebars Templates
 
 Any report view can render a printable, PDF-ready version by uploading an HTML
-template written in [Handlebars](https://handlebarsjs.com/). When a template
-is present, the report page shows a **Print Report** button that fetches the
-current report rows, compiles them into the template client-side, and opens
+template written in [Handlebars](https://handlebarsjs.com/). When the report's
+comment has `"template": true`, the report page shows a **Print Report** button
+that fetches the template, compiles it with the report rows client-side, and opens
 the result in a new tab for printing or saving as a PDF via the browser's
-print dialog.
+print dialog. The browser must allow pop-ups for the app.
 
 ### 1. Flag the report
 
@@ -460,7 +389,7 @@ comment on view demo.invoices_report is '{"type": "report", "name": "Invoices Re
 
 Templates are plain HTML files with Handlebars placeholders, compiled against
 `{ name, rows }` — `name` is the report's display name and `rows` is the
-currently loaded report data (respecting any active filters/sort/pagination):
+currently loaded report data (the current page, with any active filters and sort applied):
 
 ```hbs
 <h1>{{name}}</h1>
@@ -490,13 +419,17 @@ currently loaded report data (respecting any active filters/sort/pagination):
 </table>
 ```
 
+Inside `{{#each rows}}`, placeholders are the report view's column names.
+
 ### 3. Upload the template
 
-Templates live in the `report-templates` storage bucket at a **deterministic
+Templates live in the private `report-templates` storage bucket at a **deterministic
 key**: `<schema>/<view_name>.hbs`. The path *is* the report identity — there's
 nothing else to configure — so the filename must exactly match the view name.
 
-For `demo.invoices_report`, upload the file to `demo/invoices_report.hbs`.
+For `demo.invoices_report`, upload the file to `demo/invoices_report.hbs`. The
+bucket is hidden from Supasheet's Storage browser, so upload with the Supabase
+dashboard, CLI or Storage API.
 
 Only a user holding the `x-admin` role can upload or manage templates;
 anyone with `select` on the report view can read the template and use the
@@ -529,26 +462,21 @@ as permissive for all to authenticated using (
 );
 ```
 
-See `supabase/examples/templates/invoices_report.hbs` for a complete working
-example paired with `demo.invoices_report`.
-
 ## Report Permissions
 
-```sql
--- Admin-only reports
-CREATE POLICY "Admins access all reports"
-  ON public.financial_summary
-  FOR SELECT
-  TO authenticated
-  USING (
-    (SELECT role FROM users WHERE id = auth.uid()) = 'admin'
-  );
+Postgres policies can't be attached to views. A report is visible to roles holding `select` on the view; the rows inside are filtered by RLS on the underlying tables (because of `security_invoker = true`):
 
--- User-specific reports
-CREATE VIEW public.my_purchase_history AS
-SELECT *
-FROM orders
-WHERE customer_id = auth.uid();
+```sql
+-- Admin-only report
+revoke all on store.revenue_breakdown_report from public, anon, authenticated, service_role;
+grant select on store.revenue_breakdown_report to "x-admin";
+
+-- User-specific report
+create view store.my_purchase_history_report
+with (security_invoker = true) as
+select *
+from store.orders
+where customer_id = auth.uid();
 ```
 
 ## Next Steps

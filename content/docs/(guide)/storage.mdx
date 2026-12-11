@@ -10,10 +10,8 @@ import { Callout } from 'fumadocs-ui/components/callout';
 Supasheet integrates Supabase Storage at three levels:
 
 1. **The `FILE` / `AVATAR` data types** automatically upload to the `uploads` bucket and store metadata on your rows.
-2. **Three pre-configured buckets** (`public`, `personal`, `uploads`) cover the common access patterns.
-3. **A built-in file browser** at `/storage/$bucketId` lets users browse, upload, rename, move, and preview files in any bucket they can access.
-
-All buckets and policies are defined in the migrations under `supabase/migrations/` — primarily `20251005041214_general_storage.sql` and `20251005051303_uploads.sql`.
+2. **Four pre-configured buckets** (`public`, `personal`, `uploads`, `report-templates`) cover the common access patterns.
+3. **A built-in file browser** at `/storage/<bucket_id>` lets users browse, upload, rename, move, and preview files in the buckets they can access.
 
 ## Pre-Configured Buckets
 
@@ -22,6 +20,11 @@ All buckets and policies are defined in the migrations under `supabase/migration
 | `public` | Yes (anyone with the URL) | Public + authenticated | Authenticated; updates/deletes by owner |
 | `personal` | Yes | Owner only (authenticated) | Owner only (authenticated) |
 | `uploads` | Yes | Gated by whether your role has `SELECT` on `schema.table` (or owner-only under `auth/`) | Gated by whether your role has `INSERT`/`UPDATE`/`DELETE` on `schema.table` (or owner-only under `auth/`) |
+| `report-templates` | No | Roles with `SELECT` on the matching report view | `x-admin` only |
+
+<Callout type="warn">
+`personal` and `uploads` are marked public in Supabase Storage, so the read policies above apply to API reads (listing, downloads through the authenticated endpoint), but anyone who has an object's public URL can fetch it. Supasheet stores public URLs for `FILE` and `AVATAR` values. Don't rely on these buckets to keep a file secret from someone who has its URL.
+</Callout>
 
 ### `public`
 
@@ -49,7 +52,7 @@ Per-user private storage — documents, drafts, sensitive uploads.
 
 This is the bucket Supasheet writes to when a user adds a file through a `FILE` or `AVATAR` column. Access is governed by your **native Postgres table grants** rather than ownership — the storage policy checks `has_table_privilege(current_user, format('%I.%I', schema, table), action)` directly against the path:
 
-- Path layout: `uploads/<schema>/<table>/<column>/<filename>`
+- Path layout: `uploads/<schema>/<table>/<column>/<name>-<random id>.<ext>` (a 16-character random id is added to the original file name)
 - `SELECT` requires your role to hold `SELECT` on `<schema>.<table>`
 - `INSERT` requires `INSERT` on `<schema>.<table>`
 - `UPDATE` / `DELETE` require the matching grant
@@ -62,6 +65,17 @@ There's one exception carved out inside the same bucket: the **`uploads/auth/<ui
 This `auth/` carve-out is the one place in `uploads` where access is owner-based instead of grant-based — every other path in the bucket follows the `has_table_privilege(<schema>.<table>, <action>)` rule above.
 </Callout>
 
+### `report-templates`
+
+Private bucket for Handlebars report templates, stored at `<schema>/<view_name>.hbs`. Only `.hbs` files at that depth are covered by its policies:
+
+| Operation | Who |
+|-----------|-----|
+| `SELECT` | Roles holding `SELECT` on `<schema>.<view_name>` |
+| `INSERT` / `UPDATE` / `DELETE` | Members of `x-admin` |
+
+See [PDF Reports with Handlebars Templates](/reports#pdf-reports-with-handlebars-templates).
+
 ## Using `FILE` Columns
 
 The `FILE` data type stores an array of file objects (`{ name, type, size, url, last_modified }`). Combine it with a column comment to constrain what the UI accepts:
@@ -70,49 +84,51 @@ The `FILE` data type stores an array of file objects (`{ name, type, size, url, 
 CREATE TABLE store.products (
   id    UUID PRIMARY KEY DEFAULT extensions.uuid_generate_v4(),
   name  TEXT NOT NULL,
-  image FILE,
-  manuals FILE
+  image supasheet.FILE,
+  manuals supasheet.FILE
 );
 
 COMMENT ON COLUMN store.products.image   IS '{"accept": "image/*", "max_size": 5242880, "max_files": 1}';
 COMMENT ON COLUMN store.products.manuals IS '{"accept": ".pdf",   "max_size": 10485760, "max_files": 5}';
 ```
 
+Without a comment, a `FILE` field accepts one file of any type up to 5 MB (`max_files` defaults to `1`, `max_size` to `5242880`).
+
 See **[Data Types](/resource/data-types)** for the full type reference and **[Metadata → File columns](/resource/metadata#file-columns)** for the column metadata options.
 
-### `FILE_OBJECT` (single file)
+### Single file
 
-If a column should accept exactly one file (e.g. a cover image), use the `FILE_OBJECT` composite type:
+For a column that should hold exactly one file (e.g. a cover image), use `supasheet.FILE` with `"max_files": 1`. A column typed as the bare `supasheet.FILE_OBJECT` composite isn't rendered as a file field.
 
 ```sql
 CREATE TABLE desk.tasks (
   id    UUID PRIMARY KEY DEFAULT extensions.uuid_generate_v4(),
-  cover FILE_OBJECT
+  cover supasheet.FILE
 );
-COMMENT ON COLUMN desk.tasks.cover IS '{"accept": "image/*"}';
+COMMENT ON COLUMN desk.tasks.cover IS '{"accept": "image/*", "max_files": 1}';
 ```
 
 ### `AVATAR` (single image, for profiles)
 
-`AVATAR` is `FILE_OBJECT` with semantic meaning — Supasheet renders it as a circular avatar.
+`supasheet.AVATAR` is a domain over a single `FILE_OBJECT` — Supasheet renders it as a circular avatar.
 
 ```sql
 CREATE TABLE blog.authors (
   id     UUID PRIMARY KEY DEFAULT extensions.uuid_generate_v4(),
   name   TEXT NOT NULL,
-  avatar AVATAR
+  avatar supasheet.AVATAR
 );
 COMMENT ON COLUMN blog.authors.avatar IS '{"max_size": 2097152}';
 ```
 
 ## The File Browser
 
-Authenticated users see a **Storage** entry in the sidebar that lists buckets they can access. Clicking a bucket opens `/storage/$bucketId`, which provides:
+Authenticated users see a **Storage** entry in the sidebar that lists buckets they can access, except `uploads` and `report-templates`, which the app manages itself. Clicking a bucket opens `/storage/<bucket_id>`, which provides:
 
 - Folder navigation with breadcrumbs
 - Multi-file upload (drag-and-drop or the upload button)
 - Rename, move, and delete actions
-- Image / PDF / text previews
+- Image / video / audio / PDF / text previews
 
 Each operation goes through the standard Supabase Storage API — RLS policies on `storage.objects` are the source of truth.
 
@@ -124,22 +140,27 @@ If you need stricter or different access patterns, define your own bucket alongs
 INSERT INTO storage.buckets (id, name, public)
 VALUES ('invoices', 'invoices', false);
 
+-- Lets signed-in users see the bucket itself (needed for it to be listed)
+CREATE POLICY "users_read_invoices_bucket"
+  ON storage.buckets FOR SELECT TO authenticated
+  USING (name = 'invoices');
+
 CREATE POLICY "users_read_own_invoices"
   ON storage.objects FOR SELECT TO authenticated
   USING (
     bucket_id = 'invoices'
-    AND owner_id = auth.uid()
+    AND owner_id::uuid = (SELECT auth.uid())
   );
 
 CREATE POLICY "users_upload_own_invoices"
   ON storage.objects FOR INSERT TO authenticated
   WITH CHECK (
     bucket_id = 'invoices'
-    AND owner_id = auth.uid()
+    AND owner_id::uuid = (SELECT auth.uid())
   );
 ```
 
-The bucket will appear automatically in the storage sidebar for users whose policies grant them `SELECT` on it.
+`owner_id` is `text`, so cast it before comparing with `auth.uid()`. The bucket appears in the storage sidebar for users who can `SELECT` its row in `storage.buckets`.
 
 ## Storage Limit Cheat-Sheet
 

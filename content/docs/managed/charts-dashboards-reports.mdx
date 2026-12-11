@@ -1,19 +1,32 @@
 ---
-title: Charts, Dashboards & Reports
-description: Build SQL-backed visualizations from the browser
+title: Dashboards, Charts & Reports
+description: SQL-backed widgets, charts, printable reports, and templates
 ---
 
 import { Callout } from 'fumadocs-ui/components/callout';
 
 ## The Model: SQL In, UI Out
 
-Charts, dashboard widgets, and reports are all defined the same way: **you write a SQL query, and the shape of its result columns drives the visualization**. This is the low-code part of the managed platform — one query per widget, no frontend code.
+Dashboard widgets, charts, reports, and templates are all **views** in a module, marked by a JSON comment. You write the query; the shape of its result columns drives what the app shows. The platform gives you an editor with a live preview for each, then creates the view `with (security_invoker = true)`, grants `select` to the roles you choose, sets the comment, and refreshes Supasheet's metadata.
 
-The concepts are identical to self-hosted Supasheet ([Charts](/charts), [Dashboards](/dashboards), [Reports](/reports)); the platform just gives you an editor with previews instead of hand-written migrations.
+The concepts are the same as in self-hosted Supasheet: [Dashboards](/dashboards), [Charts](/charts), [Reports](/reports), [Templates](/templates).
+
+<Callout type="info" title="Previews vs the app">
+Previews in the builder run read-only as the project owner, so row level security doesn't filter them. In your Supasheet app the views run as the signed-in user (`security_invoker`), so row level security and role privileges apply to what each user sees.
+</Callout>
+
+## Dashboard
+
+Each module has one dashboard made of widgets. There are 12 widget types; the editor fills in starter SQL with the columns each type expects and shows the widget as it will render. See [Dashboards](/dashboards) for every type and its columns. Widgets read up to 100 rows.
 
 ## Charts
 
-Five chart types are available: **bar**, **line**, **area**, **pie**, and **radar**. Each expects a specific result shape — for example, a bar or pie chart wants a `label` column plus a numeric value column:
+Five chart types: **bar**, **line**, **area** (stacked), **pie**, and **radar**. The app reads columns **by position**:
+
+- The **first column** is the axis (the category for bar and pie, the period for line and area, the metric for radar).
+- Every **later column** whose value is numeric becomes a series. Pie uses only the second column as the slice size.
+
+Naming them `label`, `date`, `metric`, and `value` (as the editor's starter SQL does) keeps queries readable, but the order is what counts:
 
 ```sql
 select status as label, count(*) as value
@@ -21,33 +34,17 @@ from public.tickets
 group by status;
 ```
 
-Create a chart, pick its type, paste the query, and preview the result before saving.
-
-## Dashboard Widgets
-
-Dashboards are composed of widgets. Six widget types cover the common cases:
-
-| Widget | Purpose |
-|---|---|
-| Metric card | A single number (e.g. total revenue) |
-| Comparison card | Current vs previous value |
-| Metric + percent | A number with a change percentage |
-| Progress card | A value against a target |
-| List table | Latest rows (e.g. recent orders) |
-| Aggregated table | Grouped summaries |
-
-Each widget is one SQL query returning the columns that widget type expects. Mix widgets freely on a dashboard.
+Charts read up to 1,000 rows. See [Charts](/charts) for each type.
 
 ## Reports
 
-Reports are tabular, printable views defined by a SQL query — ideal for exports and periodic reviews. Define the query, name the report, and it appears in the hosted app for every role you grant access to.
+A report is a view listed under Reports in the app. Mark it **printable** to give it a Handlebars template: the editor edits the template with a live print preview and saves it to your project's `report-templates` storage bucket. Dropping a printable report deletes its template file.
 
-<Callout type="info">
-Queries run against your own database through your project's Data API, so Row Level Security and role permissions apply to what each user actually sees.
-</Callout>
+## Templates
+
+A template is a view whose rows can be copied into a target table from the app. The editor shows which of the preview's columns the target table would receive (columns are matched by name). The platform only authors templates; applying them happens in the app.
 
 ## Tips
 
-- Build the query in the [SQL editor](/managed/database-management#sql-editor) first, then paste it into a chart or widget once the shape is right.
-- Wrap complex logic in a database **view** and select from it — the query stays short and the logic is reusable across charts, widgets, and reports.
-- Use the [AI assistant](/managed/ai-assistant) to draft queries from a plain-language description.
+- Put complex logic in a regular view and select from it, so each widget stays short and the logic is reusable.
+- Editing a widget's, chart's, or report's SQL drops and recreates its view with the same grants and comment.

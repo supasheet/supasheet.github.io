@@ -7,7 +7,7 @@ import { Callout } from 'fumadocs-ui/components/callout';
 
 ## Overview
 
-Supasheet automatically generates full CRUD (Create, Read, Update, Delete) interfaces for any table in your database. No configuration required!
+Supasheet automatically generates full CRUD (Create, Read, Update, Delete) interfaces for the tables in your exposed schemas. Beyond grants and a metadata refresh, no configuration is required.
 
 ## How It Works
 
@@ -25,13 +25,67 @@ CREATE TABLE products (
 );
 ```
 
-Supasheet automatically provides:
+and grant access to it (see [Making a Table a Resource](#making-a-table-a-resource)), Supasheet automatically provides:
 
 - **📋 Grid View** - Spreadsheet-style grid with pagination, sorting, filtering, and in-cell editing
-- **➕ Create Form** - Auto-validated based on schema
+- **➕ Create Form** - One field per column, with the control chosen from the column type
 - **✏️ Edit Form** - Pre-populated with current values
 - **🗑️ Delete Action** - With confirmation dialog
 - **🎯 Filters** - Column-specific filters
+
+## Making a Table a Resource
+
+Supasheet reads your database structure from metadata snapshots in the `supasheet` schema. A table shows up as a resource when all of these hold:
+
+1. **Its schema is exposed.** Add the schema to the Data API's exposed schemas (`api.schemas`, plus `api.extra_search_path`, in your Supabase `config.toml`; **Data API** settings on a hosted project) and `grant usage on schema <schema> to authenticated`. A schema appears in the app once it has at least one table the current user can `SELECT`.
+2. **The user can `SELECT` it.** Resources are listed per role: a table the user has no `SELECT` grant on is not listed for them.
+3. **Its comment doesn't hide it.** A table is listed unless its comment sets `"display": "none"`. Views and materialized views are the opposite: they are listed only when their comment sets `"display": "block"`. See [`display`](/resource/metadata#display).
+4. **Metadata has been refreshed.** New tables, columns, views, functions and comments don't appear until `select supasheet.refresh_metadata();` runs. End every migration with it. Only the database owner can execute it, so call it from migrations rather than from the app.
+
+### Conventions
+
+The recommended table pattern: a uuid `id`, a `user_id` owner column pointing at `supasheet.users`, `created_at`/`updated_at` timestamps, revoke-then-grant, RLS, and optional `updated_at` and audit triggers.
+
+```sql
+create table app.tickets (
+  id uuid primary key default extensions.uuid_generate_v4 (),
+  title varchar(255) not null,
+  description text,
+  user_id uuid default auth.uid () references supasheet.users (id) on delete set null,
+  created_at timestamptz default current_timestamp,
+  updated_at timestamptz default current_timestamp
+);
+
+revoke all on table app.tickets from public, anon, authenticated, service_role;
+
+-- every signed-in user ("x-admin" and custom roles inherit authenticated)
+grant select, insert, update on table app.tickets to authenticated;
+-- admins additionally
+grant delete on table app.tickets to "x-admin";
+
+alter table app.tickets enable row level security;
+
+create policy tickets_select on app.tickets for select to authenticated using (true);
+create policy tickets_insert on app.tickets for insert to authenticated with check (true);
+create policy tickets_update on app.tickets for update to authenticated using (true) with check (true);
+create policy tickets_delete on app.tickets for delete to authenticated using (true);
+
+-- keep updated_at fresh
+create trigger tickets_set_updated_at before update on app.tickets
+for each row execute function supasheet.set_updated_at ();
+
+-- record changes in the audit log (pass the key column name if it isn't "id")
+create trigger audit_tickets_insert after insert on app.tickets
+for each row execute function supasheet.audit_trigger_function ();
+create trigger audit_tickets_update after update on app.tickets
+for each row execute function supasheet.audit_trigger_function ();
+create trigger audit_tickets_delete before delete on app.tickets
+for each row execute function supasheet.audit_trigger_function ();
+
+select supasheet.refresh_metadata();
+```
+
+Grants decide who may attempt an operation, and Supasheet shows or hides create, edit and delete controls from them; RLS policies then decide which rows. The `created_at`, `updated_at`, `created_by`, `updated_by` and `deleted_at` columns are treated as metadata and left out of forms (override the list with [`fields.metadata`](/resource/metadata#fieldsmetadata)). See [Audit Logs](/audit-logs) for what the audit trigger records.
 
 ## Grid View Features
 
@@ -40,7 +94,7 @@ Every resource opens in the built-in **Grid View** (`/$schema/resource/$resource
 ### Pagination
 
 Automatically paginated with configurable page sizes:
-- 25 (default), 50, 100 rows per page — pick from **Rows per page** on the left of the pagination bar
+- 10, 25 (default), 50, 100 rows per page — pick from **Rows per page** on the left of the pagination bar
 - **Page x of y** and the first/previous/next/last buttons sit on the right
 - Server-side pagination for performance
 
@@ -91,88 +145,81 @@ Forms are automatically generated based on your schema.
 Different input types based on column data type:
 
 ```sql
--- Text field
-name TEXT NOT NULL
+-- Single-line text input
+name VARCHAR(255) NOT NULL
+
+-- Textarea (every TEXT column)
+description TEXT
 
 -- Number input
 price DECIMAL(10,2)
 
--- Checkbox
+-- True / False dropdown
 in_stock BOOLEAN
 
--- Select dropdown (with CHECK constraint)
-status TEXT CHECK (status IN ('draft', 'published', 'archived'))
+-- Select dropdown (enum types only; a CHECK constraint stays a plain input)
+CREATE TYPE post_status AS ENUM ('draft', 'published', 'archived');
+status post_status
 
--- Date picker
+-- Date input
 publish_date DATE
 
--- Datetime picker
-created_at TIMESTAMPTZ
-
--- Textarea (for TEXT columns without constraints)
-description TEXT
+-- Date-time input
+published_at TIMESTAMPTZ
 ```
+
+See [Data Types](/resource/data-types) for the full mapping, including Supasheet's domain types.
 
 ### Validation
 
-Automatic validation based on:
-- `NOT NULL` constraints → Required field
-- `CHECK` constraints → Enum values or range validation
-- `UNIQUE` constraints → Uniqueness check
-- Data types → Type validation
-- String length → Character limits
+The form does no client-side validation of its own. A column that is `NOT NULL` with no default is marked required (`*`), and everything else (`NOT NULL`, `CHECK`, `UNIQUE`, types, lengths, RLS) is enforced by Postgres: a failing insert or update shows the database error as a toast.
 
 ### Default Values
 
 ```sql
 CREATE TABLE products (
-  id UUID DEFAULT extensions.uuid_generate_v4(),  -- Auto-generated
-  status TEXT DEFAULT 'draft',        -- Pre-filled in form
-  created_at TIMESTAMPTZ DEFAULT NOW() -- Auto-set, hidden in form
+  id UUID PRIMARY KEY DEFAULT extensions.uuid_generate_v4(), -- shown empty, placeholder "DEFAULT VALUE"
+  status post_status DEFAULT 'draft',                        -- shown empty, placeholder "DEFAULT VALUE"
+  created_at TIMESTAMPTZ DEFAULT NOW()                       -- metadata column: hidden in forms
 );
 ```
+
+Fields left empty on create are omitted from the insert, so the column's SQL default applies. Identity and generated columns are left out of the create form.
 
 ## Relations
 
 ### Foreign Keys
 
-Foreign key relationships are automatically detected and rendered as select dropdowns:
+Foreign key relationships are detected automatically:
 
 ```sql
 CREATE TABLE orders (
   id UUID PRIMARY KEY DEFAULT extensions.uuid_generate_v4(),
-  customer_id UUID REFERENCES customers(id),  -- Dropdown of customers
-  product_id UUID REFERENCES products(id),     -- Dropdown of products
+  customer_id UUID REFERENCES customers(id),
+  product_id UUID REFERENCES products(id),
   quantity INTEGER NOT NULL
 );
 ```
 
-The dropdowns show:
-- Primary display field (usually `name` or `title`)
-- Searchable
-- Paginated for large datasets
-
-<Callout type="warn">
-This only works when the referenced table lives in the **same schema** as the one being queried — PostgREST can't embed a foreign key that points to a different schema (e.g. a `store.orders.user_id` FK pointing at `supasheet.users`). If you need to reference a table from another schema, create a same-named replica view (`with (security_invoker = true)`) in your own schema first. See [Cross-Schema Joins](/resource/query#cross-schema-joins) for the exact pattern.
-</Callout>
+In the form, a foreign key column is a text input holding the key, with a **Select Record** option that opens the referenced table so you can pick a row. In the grid, the cell gets a link icon that opens the referenced record.
 
 ### Display Fields
 
-Customize what's shown in dropdowns:
+Supasheet doesn't guess a display column. To show something readable instead of the raw key, add a [`query.join`](/resource/query#default-joins) entry for the column in the table comment:
 
 ```sql
--- Supasheet looks for these columns in order:
--- 1. name
--- 2. title
--- 3. email
--- 4. id (fallback)
-
-CREATE TABLE customers (
-  id UUID PRIMARY KEY,
-  name TEXT,      -- This will be shown in dropdowns
-  email TEXT
-);
+COMMENT ON TABLE orders IS '{
+  "query": {
+    "join": [{"table": "customers", "on": "customer_id", "columns": ["name", "email"]}]
+  }
+}';
 ```
+
+With a join configured, the grid cell shows the first joined column (`name`), and the form field becomes a dropdown over the first 100 rows of `customers`, each labelled with `name` and the key underneath. The dropdown can be narrowed with [`fields.lookups`](/resource/metadata#fieldslookups).
+
+<Callout type="warn">
+A join only works when the referenced table lives in the **same schema** as the one being queried — PostgREST can't embed a foreign key that points to a different schema (e.g. a `store.orders.user_id` FK pointing at `supasheet.users`). If you need to reference a table from another schema, create a same-named replica view (`with (security_invoker = true)`) in your own schema first. See [Cross-Schema Joins](/resource/query#cross-schema-joins) for the exact pattern.
+</Callout>
 
 ## Custom Column Display
 
@@ -186,9 +233,9 @@ CREATE TABLE products (
 ```
 
 Rendered as:
-- Formatted JSON viewer
-- Syntax highlighting
-- Collapsible sections
+- Compact JSON text in table cells
+- A textarea in forms; the text is parsed as JSON on save
+- Read-only in the grid (edit through the record form)
 
 ### Array Columns
 
@@ -200,19 +247,24 @@ CREATE TABLE posts (
 ```
 
 Rendered as:
-- Tag chips
-- Multi-select in forms
+- Tag chips in table cells
+- A reorderable list in forms, one input per item (an enum array gets one dropdown per item)
 
 ### Computed Columns
 
-Use views for computed values:
+Use views for computed values. Views are only listed when their comment sets `"display": "block"`:
 
 ```sql
-CREATE VIEW products_with_total AS
+CREATE VIEW products_with_total
+WITH (security_invoker = true) AS
 SELECT
   p.*,
-  (p.price * (1 - p.discount)) as final_price
+  (p.price * (1 - p.discount)) AS final_price
 FROM products p;
+
+COMMENT ON VIEW products_with_total IS '{"display": "block"}';
+GRANT SELECT ON products_with_total TO authenticated;
+SELECT supasheet.refresh_metadata();
 ```
 
 ## Row Actions
@@ -233,16 +285,14 @@ Opens a detailed view of the row:
 ### Edit
 
 Opens edit form with pre-filled values:
-- All fields editable (unless constrained)
-- Validation on submit
-- Optimistic updates
+- Primary keys and generated columns are not editable
+- Database errors (constraints, RLS) are shown as a toast on save
 
 ### Delete
 
-Confirms before deletion:
-- Shows record summary
-- Checks for dependencies
-- Cascades if configured
+Available from the record's detail page and from row selection, only for users with `DELETE` privilege on a table with a primary key:
+- Asks for confirmation first
+- Cascades if your foreign keys are defined with `ON DELETE CASCADE`
 
 <Callout type="warn">
   Deletes respect foreign key constraints. If a record is referenced elsewhere, deletion will fail unless you use `ON DELETE CASCADE`.
@@ -257,12 +307,12 @@ Every resource supports **📤 CSV export** and **📥 CSV import** — no confi
 **Import** parses a CSV client-side, matches its header row against the table's columns by name, and inserts in batches of 500 rows at a time. Each value is coerced to the target column's type (numbers, booleans, dates, etc.) before insert, and unmatched columns in the CSV are ignored rather than rejected.
 
 <Callout type="warn">
-Import respects the same RLS policies and form validation as manual creation — rows that fail a `NOT NULL`, `CHECK`, or RLS policy are skipped, not silently defaulted.
+Import respects the same grants and RLS policies as manual creation. Each batch is a single insert, so one row that fails a `NOT NULL`, `CHECK`, or RLS policy rejects its whole batch of up to 500 rows; the other batches still go through, and the failed row ranges are listed with their errors.
 </Callout>
 
 ## Permissions
 
-All CRUD operations respect Row Level Security policies:
+All CRUD operations respect grants and Row Level Security policies. Roles are native Postgres roles, so an admin override checks role membership:
 
 ```sql
 -- Users can only edit their own posts
@@ -270,17 +320,15 @@ CREATE POLICY "Users edit own posts"
   ON posts
   FOR UPDATE
   TO authenticated
-  USING (author_id = auth.uid())
-  WITH CHECK (author_id = auth.uid());
+  USING (user_id = auth.uid())
+  WITH CHECK (user_id = auth.uid());
 
 -- Admins can edit all posts
 CREATE POLICY "Admins edit all posts"
   ON posts
   FOR UPDATE
   TO authenticated
-  USING (
-    (SELECT role FROM users WHERE id = auth.uid()) = 'admin'
-  );
+  USING (pg_has_role(current_user, 'x-admin', 'member'));
 ```
 
 ## Performance Tips
@@ -311,9 +359,12 @@ CREATE INDEX active_products_idx ON products(name)
 For tables with many columns, create views with only necessary columns:
 
 ```sql
-CREATE VIEW products_list AS
+CREATE VIEW products_list
+WITH (security_invoker = true) AS
 SELECT id, name, price, category, in_stock
 FROM products;
+
+COMMENT ON VIEW products_list IS '{"display": "block"}';
 ```
 
 ## Example: Complete E-commerce Tables
@@ -348,6 +399,11 @@ CREATE TABLE order_items (
   price DECIMAL(10,2) NOT NULL
 );
 
+-- Grants
+REVOKE ALL ON products, orders, order_items FROM public, anon, authenticated, service_role;
+GRANT SELECT, INSERT, UPDATE ON products, orders, order_items TO authenticated;
+GRANT DELETE ON products, orders, order_items TO "x-admin";
+
 -- Enable RLS
 ALTER TABLE products ENABLE ROW LEVEL SECURITY;
 ALTER TABLE orders ENABLE ROW LEVEL SECURITY;
@@ -358,9 +414,11 @@ CREATE POLICY "Anyone can view products" ON products FOR SELECT USING (true);
 CREATE POLICY "Users view own orders" ON orders FOR SELECT USING (customer_id = auth.uid());
 CREATE POLICY "Users view own order items" ON order_items FOR SELECT
   USING (order_id IN (SELECT id FROM orders WHERE customer_id = auth.uid()));
+
+SELECT supasheet.refresh_metadata();
 ```
 
-All three tables now have full CRUD interfaces!
+All three tables now appear as resources. Add `INSERT`, `UPDATE` and `DELETE` policies for the operations you want users to perform; with only `SELECT` policies, RLS rejects every write.
 
 ## Next Steps
 

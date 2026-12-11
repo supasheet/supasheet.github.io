@@ -132,7 +132,7 @@ All tables and views with proper permissions are automatically exposed via Supab
 After schema changes, regenerate the database types:
 
 ```bash
-npx supabase gen types typescript --local \
+pnpm supabase gen types typescript --local \
   --schema public --schema supasheet \
   > src/lib/database.types.ts
 ```

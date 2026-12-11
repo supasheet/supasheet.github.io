@@ -9,32 +9,31 @@ import { Callout } from 'fumadocs-ui/components/callout';
 
 Supasheet ships a generic comments system — any record in any table can have a comment thread without you adding new columns or migrations. Comments are stored centrally in `supasheet.comments`, and access to a table's comment thread is simply whatever `SELECT` privilege already exists on that table — there's nothing extra to configure per table.
 
-The schema is defined in `supabase/migrations/20260514000001_comments.sql`.
-
 ## The `supasheet.comments` Table
 
 | Column | Type | Purpose |
 |--------|------|---------|
 | `id` | `uuid` | Comment id |
-| `created_at` / `updated_at` | `timestamptz` | Audit timestamps |
+| `created_at` / `updated_at` | `timestamptz` | Audit timestamps. `updated_at` isn't maintained by a trigger; set it when you update `content` |
+| `deleted_at` | `timestamptz` | Set when the comment is deleted (soft delete) |
 | `schema_name` | `text` | Schema of the record being commented on |
 | `table_name` | `text` | Table of the record being commented on |
 | `record_id` | `text` | Primary key of the record (stored as text for flexibility) |
 | `content` | `text` | The comment body |
 | `created_by` | `uuid` | Author — references `supasheet.users(id)` |
 
-Indexes on `(schema_name, table_name, record_id)`, `created_by`, and `created_at` keep listings fast.
+Indexes on `(schema_name, table_name, record_id)`, `created_by`, `created_at`, and `deleted_at` keep listings fast.
 
 ## Comment Access
 
 There's no separate `:comment` permission to grant, and no per-table setup step. Comment access on a table is simply that table's ordinary `SELECT` privilege — if a role can `SELECT` `desk.tasks`, it can already read and post comments on `desk.tasks` rows:
 
-1. **Who can read comments on the table** — the table's RLS `SELECT` policy requires the caller's role to hold `SELECT` on the underlying table; `supasheet.get_comments()` enforces the identical rule.
-2. **Who can post comments** — the table's RLS `INSERT` policy requires that same `SELECT` privilege as well as the author matching `auth.uid()`.
+1. **Who can read comments on the table** — the `SELECT` policy on `supasheet.comments` requires the caller's role to hold `SELECT` on the commented table; `supasheet.get_comments()` checks the same privilege.
+2. **Who can post comments** — the `INSERT` policy on `supasheet.comments` requires that same `SELECT` privilege as well as `created_by` matching `auth.uid()`.
 
 See [No Separate `:audit` or `:comment` Permission](/authorization#no-separate-audit-or-comment-permission) for the underlying mechanics.
 
-`UPDATE` and `DELETE` are always limited to the original author.
+`UPDATE` and `DELETE` are always limited to the original author, and a deleted comment can't be edited.
 
 ## Showing Comments in the UI
 
@@ -55,13 +54,12 @@ SELECT *
 FROM supasheet.get_comments('desk', 'tasks', 'a1b2c3…');
 ```
 
-The function returns each comment joined to author info (`name`, `email`, `picture_url`). Like all Supasheet meta helpers, it runs with `security definer` but checks the caller's `SELECT` privilege on the target table internally — there is no way to read a thread on a table you can't already query.
+The function returns each comment, oldest first, joined to author info (`created_by_name`, `created_by_email`, `created_by_picture_url`). It runs with `security definer` but checks the caller's `SELECT` privilege on the target table internally — there is no way to read a thread on a table you can't already query. Deleted comments are included with `deleted_at` set and `content` returned as `null`, so the thread can show where a comment was removed.
 
-Direct table queries work too — the base table's RLS enforces the exact same rule, so there's no difference in *what* you can see, only whether you get author details joined in for free:
+Direct table queries work too:
 
 ```sql
--- Every comment on a specific record — every row where you can SELECT
--- the target table, not just the ones you authored
+-- Comments on a specific record
 SELECT * FROM supasheet.comments
 WHERE schema_name = 'desk'
   AND table_name = 'tasks'
@@ -70,7 +68,7 @@ ORDER BY created_at;
 ```
 
 <Callout type="info">
-The base table's own RLS policy is `has_table_privilege(current_user, format('%I.%I', schema_name, table_name), 'select')` — the identical rule the `get_comments()` helper checks internally. Reach for the helper when you want author details (`created_by_name`/`email`/`picture_url`) joined in; query the table directly otherwise. Neither one shows you a narrower or wider set of comments than the other.
+The table's `SELECT` policy requires `has_table_privilege(current_user, format('%I.%I', schema_name, table_name), 'select')`, the same check `get_comments()` makes. The two differ only for deleted comments: a direct query hides them unless you wrote them or hold `x-admin`, in which case you also see their original `content`; `get_comments()` returns them to everyone with `content` set to `null`.
 </Callout>
 
 ## Posting Comments
@@ -87,11 +85,11 @@ VALUES
   ('desk', 'tasks', 'a1b2c3…', 'I picked this up — ETA Friday.', auth.uid());
 ```
 
-In the UI, this happens automatically when a user submits the comment form on the resource detail page.
+In the UI, this happens automatically when a user submits the comment form on the record's **Comments** page.
 
 ## Editing and Deleting
 
-Authors can edit and delete their own comments. Admins can be granted the same by extending the default RLS policies with a role-based override (e.g. `pg_has_role(current_user, 'x-admin', 'member')`) — but typically comments are immutable history, so most teams leave the defaults as-is.
+Authors can edit and delete their own comments. Deletes are soft: a `BEFORE DELETE` trigger sets `deleted_at` instead of removing the row, and the thread shows "This comment was deleted by …" in its place. Admins can be granted edit and delete rights by extending the default RLS policies with a role-based override (e.g. `pg_has_role(current_user, 'x-admin', 'member')`) — but typically comments are immutable history, so most teams leave the defaults as-is.
 
 ## Combining with Notifications
 

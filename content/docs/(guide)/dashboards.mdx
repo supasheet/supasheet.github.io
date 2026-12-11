@@ -3,24 +3,67 @@ title: Dashboards
 description: Build data dashboards using SQL views
 ---
 
+import { Callout } from 'fumadocs-ui/components/callout';
+
 ## Overview
 
-Dashboards in Supasheet are powered by SQL views in the `public` schema with JSON metadata in comments. To display a dashboard widget, you need to:
+Each module (schema) has one dashboard at `/<schema>/dashboard`, made of widgets. A widget is a plain SQL view in that schema with JSON metadata in its comment. To display a dashboard widget, you need to:
 
-1. Create a view in the `public` schema
-2. Add JSON metadata comment with `type: "dashboard_widget"` and `widget_type`
-3. Revoke default grants, then grant `select` directly to the roles that should see the widget
+1. Create a view in the module's schema, `with (security_invoker = true)` so the viewer's RLS applies
+2. Revoke default grants, then grant `select` directly to the roles that should see the widget
+3. Add a JSON metadata comment with `type: "dashboard_widget"` and `widget_type`
+4. Run `select supasheet.refresh_metadata();` so Supasheet picks up the new view
+
+The schema must be exposed through the Data API, since widget rows are read with a plain `select *` on the view. A widget only shows up for users whose role holds `select` on the view.
+
+<Callout type="info">
+Only plain views are discovered. A materialized view with a `dashboard_widget` comment won't appear; wrap it in a plain view instead (see [Performance Tips](#performance-tips)).
+</Callout>
+
+## Widget Metadata
+
+```json
+{
+  "type": "dashboard_widget",
+  "name": "Open Tickets",
+  "description": "Tickets currently open",
+  "caption": "Updated every 5 minutes",
+  "url": "/desk/resource/tickets",
+  "widget_type": "card_1"
+}
+```
+
+| Key | Purpose |
+|-----|---------|
+| `type` | Must be `"dashboard_widget"` |
+| `name` | Widget title |
+| `description` | Subtitle |
+| `caption` | Optional small text. Shown by `card_3` (above the value), `card_5`, and all `table_*` / `list_*` widgets |
+| `url` | Optional in-app path. `table_*` and `list_*` widgets show a **View All** button linking to it |
+| `widget_type` | One of the 12 types below |
 
 ## Widget Types
 
-Supasheet supports these dashboard widget types:
+Columns are read by name. Card widgets read only the first row of the view; table and list widgets render every row, so add an `order by` and a `limit`.
 
-- **`card_1`** - Simple metric card (value, icon, label)
-- **`card_2`** - Split layout card (primary/secondary values)
-- **`card_3`** - Value with percentage
-- **`card_4`** - Progress layout with segments
-- **`table_1`** - Simple table (2-3 columns)
-- **`table_2`** - Detailed table (4-5 columns)
+| `widget_type` | Renders | Columns |
+|---------------|---------|---------|
+| `card_1` | Simple metric | `value`, `icon` (Lucide icon name, kebab-case), `label` |
+| `card_2` | Two values side by side | `primary`, `secondary`, `primary_label`, `secondary_label` |
+| `card_3` | Value with a trend badge | `value`, `percent` (positive shows an up arrow and `+`, negative a down arrow) |
+| `card_4` | Progress bar | `current`, `total` |
+| `card_5` | Headline plus breakdown bars, 2 columns wide | `value`, `label`, `icon`, `breakdown` (JSON array of `{label, value, variant?}`) |
+| `card_6` | Metric grid, full row | `metrics` (JSON array of `{label, value, trend?, icon?}`, up to 6 per row) |
+| `table_1` | Table, 2 columns wide | Any columns; optional `link` |
+| `table_2` | Table, full row | Any columns; optional `link` |
+| `list_1` | Alert / feed list, 2 columns wide | `title`; optional `description`, `icon`, `variant`, `link` |
+| `list_2` | Alert / feed list, full row | Same as `list_1`, plus optional `field_1`, `field_2` |
+| `list_3` | Activity feed with avatars | `actor`, `action`, `entity`; optional `date`, `link` |
+| `list_4` | Leaderboard with relative bars | `name`, `value`; optional `label`, `variant`, `link` |
+
+`variant` is one of `default`, `secondary`, `success`, `warning`, `destructive`, `info`. `link` is an in-app path; it makes the row clickable and is never shown as a column.
+
+Card widgets render first, in one grid. Table and list widgets follow, ordered `list_1`, `list_3`, `list_4`, `table_1`, `list_2`, `table_2`.
 
 ## Creating Dashboard Widgets
 
@@ -28,48 +71,50 @@ Supasheet supports these dashboard widget types:
 
 ```sql
 -- Step 1: Create view
-create or replace view public.task_summary
-with(security_invoker = true) as
+create or replace view desk.task_summary
+with (security_invoker = true) as
 select
   count(*) as value,
   'list-todo' as icon,
   'active tasks' as label
-from tasks
+from desk.tasks
 where status != 'completed';
 
 -- Step 2: Grant permissions
-revoke all on public.task_summary from authenticated, service_role;
-grant select on public.task_summary to authenticated;
+revoke all on desk.task_summary from public, anon, authenticated, service_role;
+grant select on desk.task_summary to authenticated;
 
 -- Step 3: Add metadata comment
-comment on view public.task_summary is '{"type": "dashboard_widget", "name": "Task Summary", "description": "Summary of active tasks", "widget_type": "card_1"}';
+comment on view desk.task_summary is '{"type": "dashboard_widget", "name": "Task Summary", "description": "Summary of active tasks", "widget_type": "card_1"}';
+
+-- Step 4: Refresh Supasheet's catalog
+select supasheet.refresh_metadata();
 ```
+
+The remaining examples show the view and comment only; grant and refresh the same way.
 
 ### Card 2 - Split Layout
 
 ```sql
--- Create view for card_2 (primary/secondary values)
-create or replace view public.task_completion_rate as
+create or replace view desk.task_completion_rate
+with (security_invoker = true) as
 select
   count(*) filter (where status = 'completed') as primary,
   count(*) filter (where status != 'completed') as secondary,
   'Completed' as primary_label,
   'Active' as secondary_label
-from tasks;
+from desk.tasks;
 
--- Grant permissions
-revoke all on public.task_completion_rate from authenticated, service_role;
-grant select on public.task_completion_rate to authenticated;
-
--- Add metadata comment
-comment on view public.task_completion_rate is '{"type": "dashboard_widget", "name": "Task Completion Rate", "description": "Completed vs Active tasks", "widget_type": "card_2"}';
+comment on view desk.task_completion_rate is '{"type": "dashboard_widget", "name": "Task Completion Rate", "description": "Completed vs Active tasks", "widget_type": "card_2"}';
 ```
+
+If `primary_label` or `secondary_label` is missing, the card shows "Primary" / "Secondary".
 
 ### Card 3 - Value with Percentage
 
 ```sql
--- Create view for card_3 (value and percent)
-create or replace view public.tasks_by_status as
+create or replace view desk.tasks_by_status
+with (security_invoker = true) as
 select
   count(*) filter (where status = 'completed') as value,
   case
@@ -77,89 +122,175 @@ select
     then round((count(*) filter (where status = 'completed')::numeric / count(*)::numeric) * 100, 1)
     else 0
   end as percent
-from tasks;
+from desk.tasks;
 
--- Grant permissions
-revoke all on public.tasks_by_status from authenticated, service_role;
-grant select on public.tasks_by_status to authenticated;
-
--- Add metadata comment
-comment on view public.tasks_by_status is '{"type": "dashboard_widget", "name": "Tasks by Status", "description": "Completed tasks stats", "widget_type": "card_3"}';
+comment on view desk.tasks_by_status is '{"type": "dashboard_widget", "name": "Tasks by Status", "description": "Completed tasks stats", "caption": "Completion rate", "widget_type": "card_3"}';
 ```
 
-### Card 4 - Progress with Segments
+### Card 4 - Progress
 
 ```sql
--- Create view for card_4 (progress layout)
-create or replace view public.task_urgent_count as
+create or replace view desk.task_urgent_count
+with (security_invoker = true) as
 select
   count(*) filter (where status != 'completed' and priority in ('high', 'urgent')) as current,
-  count(*) filter (where status != 'completed') as total,
-  json_build_array(
-    json_build_object('label', 'Urgent', 'value', count(*) filter (where priority = 'urgent' and status != 'completed')),
-    json_build_object('label', 'High', 'value', count(*) filter (where priority = 'high' and status != 'completed')),
-    json_build_object('label', 'Overdue', 'value', count(*) filter (where due_date < current_timestamp and status != 'completed'))
-  ) as segments
-from tasks;
+  count(*) filter (where status != 'completed') as total
+from desk.tasks;
 
--- Grant permissions
-revoke all on public.task_urgent_count from authenticated, service_role;
-grant select on public.task_urgent_count to authenticated;
-
--- Add metadata comment
-comment on view public.task_urgent_count is '{"type": "dashboard_widget", "name": "Task Urgent Count", "description": "High priority tasks", "widget_type": "card_4"}';
+comment on view desk.task_urgent_count is '{"type": "dashboard_widget", "name": "Task Urgent Count", "description": "of open tasks are high priority", "widget_type": "card_4"}';
 ```
+
+The card shows `current / total`, a progress bar, and `<percent>% <description>` underneath. A missing `total` defaults to 100.
+
+### Card 5 - Headline with Breakdown
+
+```sql
+create or replace view desk.open_tasks_breakdown
+with (security_invoker = true) as
+select
+  count(*) filter (where status != 'completed') as value,
+  'Open Tasks' as label,
+  'inbox' as icon,
+  json_build_array(
+    json_build_object('label', 'Low', 'value', count(*) filter (where priority = 'low' and status != 'completed'), 'variant', 'secondary'),
+    json_build_object('label', 'Medium', 'value', count(*) filter (where priority = 'medium' and status != 'completed'), 'variant', 'info'),
+    json_build_object('label', 'High', 'value', count(*) filter (where priority = 'high' and status != 'completed'), 'variant', 'warning'),
+    json_build_object('label', 'Urgent', 'value', count(*) filter (where priority = 'urgent' and status != 'completed'), 'variant', 'destructive')
+  ) as breakdown
+from desk.tasks;
+
+comment on view desk.open_tasks_breakdown is '{"type": "dashboard_widget", "name": "Open Tasks", "description": "Open tasks by priority", "widget_type": "card_5"}';
+```
+
+Each breakdown bar is that item's share of the sum of all breakdown values.
+
+### Card 6 - Metric Grid
+
+```sql
+create or replace view desk.task_velocity
+with (security_invoker = true) as
+select
+  json_build_array(
+    json_build_object('label', 'Open', 'value', count(*) filter (where status = 'pending'), 'icon', 'circle'),
+    json_build_object('label', 'In Progress', 'value', count(*) filter (where status = 'in_progress'), 'icon', 'loader'),
+    json_build_object('label', 'Completed', 'value', count(*) filter (where status = 'completed'), 'trend', 12.4),
+    json_build_object('label', 'Total', 'value', count(*))
+  ) as metrics
+from desk.tasks;
+
+comment on view desk.task_velocity is '{"type": "dashboard_widget", "name": "Task Velocity", "description": "Tasks by workflow stage", "widget_type": "card_6"}';
+```
+
+`trend` is shown as a percentage badge, green when zero or positive, red when negative.
 
 ### Table 1 - Simple Table
 
 ```sql
--- Create view for table_1 (2-3 columns)
-create or replace view public.task_list_simple as
+create or replace view desk.task_list_simple
+with (security_invoker = true) as
 select
   title,
   status,
   priority,
-  completion
-from tasks
+  '/desk/resource/tasks/' || id || '/detail' as link
+from desk.tasks
 order by created_at desc
 limit 10;
 
--- Grant permissions
-revoke all on public.task_list_simple from authenticated, service_role;
-grant select on public.task_list_simple to authenticated;
-
--- Add metadata comment
-comment on view public.task_list_simple is '{"type": "dashboard_widget", "name": "Recent Tasks", "description": "Latest tasks in the system", "widget_type": "table_1"}';
+comment on view desk.task_list_simple is '{"type": "dashboard_widget", "name": "Recent Tasks", "description": "Latest tasks in the system", "url": "/desk/resource/tasks", "widget_type": "table_1"}';
 ```
+
+Every column except `link` becomes a table column, headed by the column name with the first letter capitalized and underscores replaced by spaces. Empty, `0` and `false` values display as `-`, so cast numbers to text if zeros matter.
 
 ### Table 2 - Detailed Table
 
 ```sql
--- Create view for table_2 (4-5 columns)
-create or replace view public.task_list_detailed as
+create or replace view desk.task_list_detailed
+with (security_invoker = true) as
 select
   title,
   status,
   priority,
-  completion,
-  duration,
   to_char(created_at, 'MM/DD HH24:MI') as created,
   case
     when due_date < current_timestamp and status != 'completed' then 'Overdue'
     when due_date is null then '-'
     else to_char(due_date, 'MM/DD')
   end as due
-from tasks
+from desk.tasks
 order by created_at desc
 limit 10;
 
--- Grant permissions
-revoke all on public.task_list_detailed from authenticated, service_role;
-grant select on public.task_list_detailed to authenticated;
-
--- Add metadata comment
-comment on view public.task_list_detailed is '{"type": "dashboard_widget", "name": "Task Overview", "description": "Detailed task listing", "widget_type": "table_2"}';
+comment on view desk.task_list_detailed is '{"type": "dashboard_widget", "name": "Task Overview", "description": "Detailed task listing", "widget_type": "table_2"}';
 ```
+
+`table_2` renders exactly like `table_1`, but spans the full row.
+
+### List 1 / List 2 - Alert Lists
+
+```sql
+create or replace view desk.task_alerts
+with (security_invoker = true) as
+select
+  title,
+  'Due ' || to_char(due_date, 'Mon DD') as description,
+  'triangle-alert' as icon,
+  case when priority = 'urgent' then 'destructive' else 'warning' end as variant,
+  priority as field_1,
+  status as field_2,
+  '/desk/resource/tasks/' || id || '/detail' as link
+from desk.tasks
+where status != 'completed'
+  and due_date < current_timestamp
+order by due_date
+limit 10;
+
+comment on view desk.task_alerts is '{"type": "dashboard_widget", "name": "Overdue Tasks", "description": "Open tasks past their due date", "widget_type": "list_2"}';
+```
+
+`list_1` ignores `field_1` and `field_2`.
+
+### List 3 - Activity Feed
+
+```sql
+create or replace view desk.recent_task_activity
+with (security_invoker = true) as
+select
+  u.name as actor,
+  case when t.status = 'completed' then 'completed' else 'updated' end as action,
+  t.title as entity,
+  to_char(t.updated_at, 'Mon DD') as date,
+  '/desk/resource/tasks/' || t.id || '/detail' as link
+from desk.tasks t
+join desk.users u on u.id = t.user_id
+order by t.updated_at desc
+limit 5;
+
+comment on view desk.recent_task_activity is '{"type": "dashboard_widget", "name": "Recent Activity", "description": "Latest task changes", "widget_type": "list_3"}';
+```
+
+Each row reads "`actor` `action` `entity`". The avatar shows initials taken from `actor`. `desk.users` stands for a same-schema view over `supasheet.users`.
+
+### List 4 - Leaderboard
+
+```sql
+create or replace view desk.top_task_closers
+with (security_invoker = true) as
+select
+  u.name,
+  count(*) as value,
+  'tasks completed' as label
+from desk.tasks t
+join desk.users u on u.id = t.user_id
+where t.status = 'completed'
+group by u.id, u.name
+order by value desc
+limit 5;
+
+comment on view desk.top_task_closers is '{"type": "dashboard_widget", "name": "Top Closers", "description": "Completed tasks per person", "widget_type": "list_4"}';
+```
+
+Bars are relative to the largest `value`. Rows keep the view's order; no rank number is shown.
 
 ## Dashboard Types
 
@@ -168,35 +299,39 @@ comment on view public.task_list_detailed is '{"type": "dashboard_widget", "name
 Single metric displays:
 
 ```sql
-CREATE VIEW public.revenue_today AS
-SELECT
-  COALESCE(SUM(total), 0) as amount,
-  'Today''s Revenue' as label,
-  'currency' as format
-FROM orders
-WHERE DATE(created_at) = CURRENT_DATE;
+create view store.revenue_today
+with (security_invoker = true) as
+select
+  to_char(coalesce(sum(total), 0), 'FM$999,999,990.00') as value,
+  'dollar-sign' as icon,
+  'revenue today' as label
+from store.orders
+where created_at::date = current_date;
 
-COMMENT ON VIEW public.revenue_today IS '{"type": "dashboard_widget", "name": "Today''s Revenue", "description": "Revenue for current day", "widget_type": "card_1"}';
+comment on view store.revenue_today is '{"type": "dashboard_widget", "name": "Today''s Revenue", "description": "Revenue for current day", "widget_type": "card_1"}';
 ```
+
+Values are shown as returned, so format money and dates in SQL.
 
 ### Lists
 
 Recent activity or top items:
 
 ```sql
-CREATE VIEW public.recent_orders AS
-SELECT
+create view store.recent_orders
+with (security_invoker = true) as
+select
   o.id,
-  o.created_at,
+  o.created_at::date as date,
   u.email as customer,
   o.total,
   o.status
-FROM orders o
-JOIN users u ON o.user_id = u.id
-ORDER BY o.created_at DESC
-LIMIT 10;
+from store.orders o
+join store.users u on o.user_id = u.id
+order by o.created_at desc
+limit 10;
 
-COMMENT ON VIEW public.recent_orders IS '{"type": "dashboard_widget", "name": "Recent Orders", "description": "Latest orders in the system", "widget_type": "table_1"}';
+comment on view store.recent_orders is '{"type": "dashboard_widget", "name": "Recent Orders", "description": "Latest orders in the system", "widget_type": "table_1"}';
 ```
 
 ### Aggregations
@@ -204,17 +339,19 @@ COMMENT ON VIEW public.recent_orders IS '{"type": "dashboard_widget", "name": "R
 Grouped data:
 
 ```sql
-CREATE VIEW public.sales_by_category AS
-SELECT
+create view store.sales_by_category
+with (security_invoker = true) as
+select
   p.category,
-  COUNT(oi.id) as items_sold,
-  SUM(oi.quantity * oi.price) as revenue
-FROM order_items oi
-JOIN products p ON oi.product_id = p.id
-GROUP BY p.category
-ORDER BY revenue DESC;
+  count(oi.id) as items_sold,
+  sum(oi.quantity * oi.price) as revenue
+from store.order_items oi
+join store.products p on oi.product_id = p.id
+group by p.category
+order by revenue desc
+limit 10;
 
-COMMENT ON VIEW public.sales_by_category IS '{"type": "dashboard_widget", "name": "Sales by Category", "description": "Revenue breakdown by product category", "widget_type": "table_2"}';
+comment on view store.sales_by_category is '{"type": "dashboard_widget", "name": "Sales by Category", "description": "Revenue breakdown by product category", "widget_type": "table_2"}';
 ```
 
 ## User-Specific Dashboards
@@ -223,237 +360,241 @@ Use `auth.uid()` to show personalized dashboards:
 
 ```sql
 -- Sales rep dashboard
-CREATE VIEW public.my_sales AS
-SELECT
-  COUNT(*) as my_orders,
-  SUM(total) as my_revenue,
-  AVG(total) as my_avg_order
-FROM orders
-WHERE sales_rep_id = auth.uid();
+create view store.my_sales
+with (security_invoker = true) as
+select
+  count(*) as primary,
+  coalesce(sum(total), 0) as secondary,
+  'My orders' as primary_label,
+  'My revenue' as secondary_label
+from store.orders
+where sales_rep_id = auth.uid();
 
-COMMENT ON VIEW public.my_sales IS '{"type": "dashboard_widget", "name": "My Sales", "description": "Personal sales metrics", "widget_type": "card_2"}';
+comment on view store.my_sales is '{"type": "dashboard_widget", "name": "My Sales", "description": "Personal sales metrics", "widget_type": "card_2"}';
 
 -- Customer dashboard
-CREATE VIEW public.my_account AS
-SELECT
-  COUNT(*) as total_orders,
-  SUM(total) as total_spent,
-  MAX(created_at) as last_order_date
-FROM orders
-WHERE customer_id = auth.uid();
+create view store.my_account
+with (security_invoker = true) as
+select
+  count(*) as value,
+  'shopping-bag' as icon,
+  'orders placed' as label
+from store.orders
+where customer_id = auth.uid();
 
-COMMENT ON VIEW public.my_account IS '{"type": "dashboard_widget", "name": "My Account", "description": "Personal account summary", "widget_type": "card_3"}';
+comment on view store.my_account is '{"type": "dashboard_widget", "name": "My Account", "description": "Personal account summary", "widget_type": "card_1"}';
 ```
 
 ## Conditional Formatting
 
-Add context columns for UI styling:
+Use `variant` on list widgets to color rows by state:
 
 ```sql
-CREATE VIEW public.stock_alerts AS
-SELECT
-  name,
-  stock_quantity,
-  reorder_level,
-  CASE
-    WHEN stock_quantity = 0 THEN 'critical'
-    WHEN stock_quantity <= reorder_level THEN 'warning'
-    ELSE 'normal'
-  END as status
-FROM products
-WHERE stock_quantity <= reorder_level
-ORDER BY stock_quantity ASC;
+create view store.stock_alerts
+with (security_invoker = true) as
+select
+  name as title,
+  stock_quantity || ' left, reorder at ' || reorder_level as description,
+  'package' as icon,
+  case
+    when stock_quantity = 0 then 'destructive'
+    else 'warning'
+  end as variant
+from store.products
+where stock_quantity <= reorder_level
+order by stock_quantity asc
+limit 10;
 
-COMMENT ON VIEW public.stock_alerts IS '{"type": "dashboard_widget", "name": "Stock Alerts", "description": "Low stock inventory alerts", "widget_type": "table_2"}';
+comment on view store.stock_alerts is '{"type": "dashboard_widget", "name": "Stock Alerts", "description": "Low stock inventory alerts", "widget_type": "list_1"}';
 ```
 
-## Real-Time Dashboards
+## Data Freshness
 
-For real-time updates, use Supabase Realtime:
-
-```sql
--- Enable realtime for the underlying table
-ALTER PUBLICATION supabase_realtime ADD TABLE orders;
-
--- Create view
-CREATE VIEW public.live_orders AS
-SELECT
-  id,
-  customer_id,
-  total,
-  status,
-  created_at
-FROM orders
-WHERE created_at >= NOW() - INTERVAL '1 hour'
-ORDER BY created_at DESC;
-```
+Widgets are not live. The app caches each widget's rows for five minutes and does not subscribe to Supabase Realtime; reload the page to see the latest numbers.
 
 ## Comparison Metrics
 
-Compare periods:
+Compare periods with `card_3`:
 
 ```sql
-CREATE VIEW public.revenue_comparison AS
-SELECT
-  -- This week
-  (SELECT COALESCE(SUM(total), 0)
-   FROM orders
-   WHERE created_at >= DATE_TRUNC('week', NOW())) as this_week,
+create view store.revenue_comparison
+with (security_invoker = true) as
+with weeks as (
+  select
+    coalesce(sum(total) filter (where created_at >= date_trunc('week', now())), 0) as this_week,
+    coalesce(sum(total) filter (
+      where created_at >= date_trunc('week', now() - interval '1 week')
+        and created_at < date_trunc('week', now())
+    ), 0) as last_week
+  from store.orders
+)
+select
+  this_week as value,
+  coalesce(round((this_week / nullif(last_week, 0) - 1) * 100, 1), 0) as percent
+from weeks;
 
-  -- Last week
-  (SELECT COALESCE(SUM(total), 0)
-   FROM orders
-   WHERE created_at >= DATE_TRUNC('week', NOW() - INTERVAL '1 week')
-     AND created_at < DATE_TRUNC('week', NOW())) as last_week,
-
-  -- % change
-  (SELECT ROUND(
-    ((SELECT COALESCE(SUM(total), 0) FROM orders WHERE created_at >= DATE_TRUNC('week', NOW()))::NUMERIC /
-     NULLIF((SELECT COALESCE(SUM(total), 1) FROM orders WHERE created_at >= DATE_TRUNC('week', NOW() - INTERVAL '1 week') AND created_at < DATE_TRUNC('week', NOW())), 0) - 1) * 100,
-    2
-  )) as percent_change;
+comment on view store.revenue_comparison is '{"type": "dashboard_widget", "name": "Revenue This Week", "description": "Compared with last week", "caption": "Week to date", "widget_type": "card_3"}';
 ```
 
 ## Performance Tips
 
 ### 1. Use Materialized Views
 
-For expensive queries:
+For expensive queries, compute into a materialized view and expose it through a plain widget view:
 
 ```sql
-CREATE MATERIALIZED VIEW public.complex_metrics AS
-SELECT
-  -- expensive aggregations
+create materialized view store.category_metrics as
+select
   category,
-  COUNT(*) as count,
-  SUM(revenue) as total_revenue
-FROM large_table
-GROUP BY category;
+  count(*) as count,
+  sum(revenue) as total_revenue
+from store.large_table
+group by category;
+
+create view store.category_metrics_widget
+with (security_invoker = true) as
+select category, count, total_revenue
+from store.category_metrics
+order by total_revenue desc
+limit 10;
+
+comment on view store.category_metrics_widget is '{"type": "dashboard_widget", "name": "Category Metrics", "description": "Revenue by category", "widget_type": "table_1"}';
 
 -- Refresh function
-CREATE OR REPLACE FUNCTION refresh_dashboard_metrics()
-RETURNS void AS $$
-BEGIN
-  REFRESH MATERIALIZED VIEW public.complex_metrics;
-END;
-$$ LANGUAGE plpgsql;
+create or replace function store.refresh_dashboard_metrics()
+returns void language plpgsql set search_path = '' as $$
+begin
+  refresh materialized view store.category_metrics;
+end;
+$$;
 
 -- Manual refresh or schedule with pg_cron
-SELECT cron.schedule('refresh-metrics', '*/15 * * * *', 'SELECT refresh_dashboard_metrics()');
+select cron.schedule('refresh-metrics', '*/15 * * * *', 'select store.refresh_dashboard_metrics()');
 ```
+
+Grant `select` on the materialized view too, since `security_invoker` checks the viewer's access to it.
 
 ### 2. Add Indexes
 
 ```sql
 -- Index for date filtering
-CREATE INDEX orders_created_at_idx ON orders(created_at DESC);
+create index orders_created_at_idx on store.orders(created_at desc);
 
 -- Index for aggregations
-CREATE INDEX order_items_product_idx ON order_items(product_id);
+create index order_items_product_idx on store.order_items(product_id);
 ```
 
 ### 3. Limit Data Range
 
 ```sql
 -- Only last 90 days
-CREATE VIEW public.recent_metrics AS
-SELECT
-  DATE(created_at) as date,
-  COUNT(*) as orders,
-  SUM(total) as revenue
-FROM orders
-WHERE created_at >= NOW() - INTERVAL '90 days'
-GROUP BY date;
+create view store.recent_orders_by_day
+with (security_invoker = true) as
+select
+  created_at::date as date,
+  count(*) as orders,
+  sum(total) as revenue
+from store.orders
+where created_at >= now() - interval '90 days'
+group by created_at::date
+order by date desc
+limit 10;
 ```
 
 ## Complete Dashboard Example
 
 ```sql
--- Overview metrics
-CREATE VIEW public.overview AS
-SELECT
-  (SELECT COUNT(*) FROM users) as total_users,
-  (SELECT COUNT(*) FROM orders) as total_orders,
-  (SELECT SUM(total) FROM orders) as total_revenue,
-  (SELECT COUNT(DISTINCT customer_id) FROM orders WHERE created_at >= NOW() - INTERVAL '30 days') as active_customers;
+-- Overview metrics (card_6)
+create view store.overview
+with (security_invoker = true) as
+select json_build_array(
+  json_build_object('label', 'Customers', 'value', (select count(*) from store.customers), 'icon', 'users'),
+  json_build_object('label', 'Orders', 'value', (select count(*) from store.orders), 'icon', 'shopping-cart'),
+  json_build_object('label', 'Revenue', 'value', (select coalesce(sum(total), 0) from store.orders), 'icon', 'dollar-sign'),
+  json_build_object('label', 'Active (30d)', 'value', (select count(distinct customer_id) from store.orders where created_at >= now() - interval '30 days'))
+) as metrics;
 
--- Revenue trend (last 30 days)
-CREATE VIEW public.revenue_trend AS
-SELECT
-  DATE(created_at) as date,
-  SUM(total) as revenue,
-  COUNT(*) as order_count
-FROM orders
-WHERE created_at >= NOW() - INTERVAL '30 days'
-GROUP BY date
-ORDER BY date;
-
--- Top products
-CREATE VIEW public.top_products AS
-SELECT
+-- Top products (list_4)
+create view store.top_products
+with (security_invoker = true) as
+select
   p.name,
-  COUNT(oi.id) as orders,
-  SUM(oi.quantity) as quantity_sold,
-  SUM(oi.quantity * oi.price) as revenue
-FROM products p
-JOIN order_items oi ON p.id = oi.product_id
-JOIN orders o ON oi.order_id = o.id
-WHERE o.created_at >= NOW() - INTERVAL '30 days'
-GROUP BY p.id, p.name
-ORDER BY revenue DESC
-LIMIT 10;
+  sum(oi.quantity * oi.price) as value,
+  sum(oi.quantity) || ' units' as label
+from store.products p
+join store.order_items oi on p.id = oi.product_id
+join store.orders o on oi.order_id = o.id
+where o.created_at >= now() - interval '30 days'
+group by p.id, p.name
+order by value desc
+limit 10;
 
--- Recent orders
-CREATE VIEW public.recent_orders_dashboard AS
-SELECT
+-- Recent orders (table_2)
+create view store.recent_orders_dashboard
+with (security_invoker = true) as
+select
   o.id,
-  o.created_at,
-  u.email as customer,
+  o.created_at::date as date,
+  c.email as customer,
   o.total,
-  o.status
-FROM orders o
-JOIN users u ON o.user_id = u.id
-ORDER BY o.created_at DESC
-LIMIT 10;
+  o.status,
+  '/store/resource/orders/' || o.id || '/detail' as link
+from store.orders o
+join store.customers c on o.customer_id = c.id
+order by o.created_at desc
+limit 10;
 
--- Customer segments
-CREATE VIEW public.customer_segments AS
-SELECT
-  CASE
-    WHEN total_spent >= 1000 THEN 'VIP'
-    WHEN total_spent >= 500 THEN 'High Value'
-    WHEN total_spent >= 100 THEN 'Regular'
-    ELSE 'New'
-  END as segment,
-  COUNT(*) as customer_count,
-  SUM(total_spent) as segment_revenue
-FROM (
-  SELECT
-    customer_id,
-    SUM(total) as total_spent
-  FROM orders
-  GROUP BY customer_id
-) customer_totals
-GROUP BY segment
-ORDER BY segment_revenue DESC;
+-- Customer segments (card_5)
+create view store.customer_segments
+with (security_invoker = true) as
+with totals as (
+  select customer_id, sum(total) as total_spent
+  from store.orders
+  group by customer_id
+)
+select
+  count(*) as value,
+  'Customers' as label,
+  'users' as icon,
+  json_build_array(
+    json_build_object('label', 'VIP', 'value', count(*) filter (where total_spent >= 1000), 'variant', 'success'),
+    json_build_object('label', 'Regular', 'value', count(*) filter (where total_spent >= 100 and total_spent < 1000), 'variant', 'info'),
+    json_build_object('label', 'New', 'value', count(*) filter (where total_spent < 100), 'variant', 'secondary')
+  ) as breakdown
+from totals;
+
+revoke all on store.overview, store.top_products, store.recent_orders_dashboard, store.customer_segments
+  from public, anon, authenticated, service_role;
+grant select on store.overview, store.top_products, store.recent_orders_dashboard, store.customer_segments
+  to authenticated;
+
+comment on view store.overview is '{"type": "dashboard_widget", "name": "Overview", "description": "Store at a glance", "widget_type": "card_6"}';
+comment on view store.top_products is '{"type": "dashboard_widget", "name": "Top Products", "description": "Revenue in the last 30 days", "widget_type": "list_4"}';
+comment on view store.recent_orders_dashboard is '{"type": "dashboard_widget", "name": "Recent Orders", "description": "Latest orders", "url": "/store/resource/orders", "widget_type": "table_2"}';
+comment on view store.customer_segments is '{"type": "dashboard_widget", "name": "Customer Segments", "description": "Customers by lifetime spend", "widget_type": "card_5"}';
+
+select supasheet.refresh_metadata();
 ```
 
 ## Dashboard Permissions
 
-Control who sees what using RLS policies or view filtering:
+A widget appears only for roles holding `select` on its view. With `security_invoker = true`, the rows behind it are also filtered by the viewer's RLS policies, and you can filter by the current user directly:
 
 ```sql
 -- Users see their own data
-CREATE VIEW public.my_stats AS
-SELECT
-  COUNT(*) as my_orders,
-  SUM(total) as my_spent
-FROM orders
-WHERE customer_id = auth.uid();
+create view store.my_stats
+with (security_invoker = true) as
+select
+  count(*) as primary,
+  coalesce(sum(total), 0) as secondary,
+  'My orders' as primary_label,
+  'My spend' as secondary_label
+from store.orders
+where customer_id = auth.uid();
 ```
 
 ## Next Steps
 
-- **[Charts](/charts)** - Add visualizations to your dashboards
+- **[Charts](/charts)** - Add visualizations to your modules
 - **[Reports](/reports)** - Generate detailed reports
 - **[Authorization](/authorization)** - Control dashboard access

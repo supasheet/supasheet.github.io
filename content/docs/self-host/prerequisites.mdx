@@ -5,28 +5,36 @@ description: System requirements for self-hosting Supasheet
 
 ## Required Software
 
-### Node.js 20+ (recommended) — 18 minimum
+### Node.js 22.18+ or 24.11+
 
-Vite 7 and TanStack Router require a current Node release. Node 20 LTS is the recommended runtime.
+The build toolchain (Vite+, `vite-plus`) requires Node `^22.18.0`, `^24.11.0`, or `>=26.0.0`.
 
 ```bash
-node --version   # Should print v20.x.x or higher (v18.0+ is the floor)
+node --version   # Should print v22.18.0+, v24.11.0+, or v26+
 ```
 
 Install via [nodejs.org](https://nodejs.org), `nvm`, `fnm`, or your distribution's package manager.
 
-### Supabase CLI
+### pnpm
 
-Used to run a local stack, apply migrations, and generate types.
+The repo is a pnpm project (`pnpm-lock.yaml`, `pnpm-workspace.yaml`), and its workspace overrides only apply under pnpm — use it rather than npm or yarn.
 
 ```bash
-npm install -g supabase   # or: brew install supabase/tap/supabase
-supabase --version
+corepack enable pnpm   # or: npm install -g pnpm
+pnpm --version
+```
+
+### Supabase CLI
+
+Used to run a local stack, apply migrations, and generate types. It's a dev dependency of the repo, so `pnpm install` gets it and you run it as `pnpm supabase`:
+
+```bash
+pnpm supabase --version
 ```
 
 ### Docker
 
-Only required if you want to run Supabase locally (`npx supabase start`). Skip if you'll connect to Supabase Cloud directly.
+Only required if you want to run Supabase locally (`pnpm supabase start`). Skip if you'll connect to Supabase Cloud directly.
 
 ```bash
 docker --version
@@ -45,7 +53,7 @@ git --version
 ## Required Accounts
 
 - **Supabase account** — Sign up at [supabase.com](https://supabase.com) (free tier is enough to get started)
-- **A hosting provider** for the static SPA — Vercel, Netlify, Cloudflare Pages, Render, your own VPS, etc.
+- **A hosting provider** for the static SPA — Cloudflare Workers (the repo's own setup), Vercel, Netlify, Cloudflare Pages, Render, your own VPS, etc.
 
 ## Next Steps
 

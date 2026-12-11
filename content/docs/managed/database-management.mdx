@@ -1,46 +1,53 @@
 ---
 title: Database Management
-description: Edit your schema, security, and SQL without leaving the platform
+description: Table structure, enum types, and storage from the platform
 ---
 
 import { Callout } from 'fumadocs-ui/components/callout';
 
-## A Schema Explorer for Your Project
+## Structure Editing
 
-The builder includes a full database explorer for every schema in your connected project. You can inspect and edit the structures that Supasheet renders UI from — the same objects the [Guide](/database-schema) teaches you to create by hand in migrations.
+The builder edits the structure Supasheet renders: the same objects the [Guide](/database-schema) teaches you to create in migrations. Every change is shown as SQL before it runs and ends with a refresh of Supasheet's metadata.
+
+<Callout type="warn" title="Drops are real">
+Structure can change freely, including on tables that hold rows. Dropping a table or column removes its data with it, and the confirmation says so. The platform never edits rows one by one.
+</Callout>
 
 ## Tables
 
-For each table you can manage:
+From a table's tabs (see [Builder](/managed/ui-builder#resource-tabs)) you can:
 
-- **Columns & metadata** — types, defaults, and the presentation metadata used by the [UI builder](/managed/ui-builder).
-- **Constraints** — primary keys, unique and check constraints.
-- **Relationships** — foreign keys between tables.
-- **Triggers** — including one-click audit triggers that feed the built-in [audit log](/audit-logs).
-- **Security** — Row Level Security policies and per-role table privileges.
+- **Columns**: add, change type, default, nullability, rename, and drop.
+- **Constraints**: add and drop unique, check, and foreign key constraints; see the keys that reference the table.
+- **Indexes**: create and drop.
+- **Triggers**: enable, disable, and drop triggers, and add Supasheet's audit trigger (feeds the [audit log](/audit-logs)) and `updated_at` trigger.
+- **Access**: grant and revoke select, insert, update, and delete per role; enable row level security; create, edit, and drop policies.
+- **Settings**: rename or drop the table.
 
 ## Views & Materialized Views
 
-Create and edit SQL views directly in the browser. Views are the workhorse of Supasheet: they back [read-only resources](/resource/views), [charts](/managed/charts-dashboards-reports), dashboard widgets, and reports. Materialized views are supported for expensive aggregations, and each view gets its own metadata and role-permission settings, just like a table.
+Create views and materialized views from the Resources panel, edit their definition with a preview, and manage their grants, `security_invoker`, and a materialized view's indexes. Editing a view drops and recreates it, keeping its grants and comment.
 
-## Custom Data Types
+## Enum Types
 
-Define PostgreSQL enums and composite types visually. Enum columns automatically render as select inputs in the hosted app (see [Data Types](/resource/data-types)).
+**Enum types** (from the Resources page or the panel's **+** menu) lists the module's enums. You can create a type, rename it, rename a value (its key in column metadata follows), and add values at the end or before or after another value. Postgres can't remove or reorder enum values.
 
-## SQL Editor
+Dropping a type that columns or functions use drops it with `cascade`; the dialog lists what goes with it. Enum columns render as select inputs in the app (see [Data Types](/resource/data-types)).
 
-A full SQL editor (with autocomplete) is built in for anything the forms don't cover — ad-hoc queries, data fixes, or prototyping the queries you'll use in charts and widgets.
+## Storage
 
-<Callout type="warn">
-The SQL editor executes against your live database with elevated privileges. Prefer the structured editors for schema changes, and test destructive statements against non-production data first.
-</Callout>
+**Storage** is project-wide:
+
+- **Buckets**: create and edit buckets (public, file size limit, allowed MIME types); delete empty ones. Supasheet's own `public`, `personal`, `uploads`, and `report-templates` buckets are protected.
+- **Browse**: open folders, preview files, download, and copy signed URLs. The platform never uploads, renames, moves, or deletes files; that happens in your app.
+- **Policies**: create, edit, and drop policies on `storage.objects` and `storage.buckets`, following the model in [File Storage](/storage).
 
 ## Where's the Migration File?
 
-Self-hosted Supasheet encourages migration-first workflows; the managed builder applies changes directly. If you also maintain a migration history (or plan to move to self-hosting later), you can dump your schema at any time with the Supabase CLI:
+The builder applies changes directly. If you also keep a migration history (or plan to self-host later), dump the schema with the Supabase CLI:
 
 ```bash
 npx supabase db pull
 ```
 
-Your database remains a standard Supabase project — nothing about the managed platform prevents you from using the Supabase dashboard or CLI alongside it.
+Your database remains a standard Supabase project, so the Supabase dashboard and CLI keep working alongside the platform.

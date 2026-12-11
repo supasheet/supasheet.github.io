@@ -41,9 +41,9 @@ Columns (defined in `supabase/migrations/20250523000814_users.sql`):
 | Column | Purpose |
 |--------|---------|
 | `id` (uuid) | Same value as `auth.users.id` |
-| `name` (text) | Display name |
-| `email` (text, unique) | Synced from Supabase Auth |
-| `picture_url` (text) | Avatar URL |
+| `name` (varchar) | Display name |
+| `email` (varchar, unique) | Synced from Supabase Auth |
+| `picture_url` (varchar) | Avatar URL |
 | `public_data` (jsonb) | Free-form user metadata you can extend |
 | `created_at` / `updated_at` (timestamptz) | Audit timestamps |
 | `created_by` / `updated_by` (uuid) | Audit user references |
@@ -92,12 +92,12 @@ Each signed-in user sees `/account` in the sidebar, with the following pages:
 
 | Page | Route | Purpose |
 |------|-------|---------|
-| Profile | `/account/profile` | Edit name, avatar, and `public_data` |
+| Profile | `/account/profile` | Edit name and avatar |
 | Security | `/account/security` | Change password, enrol / unenrol MFA factors |
-| Identities | `/account/identities` | Link or unlink OAuth providers |
+| Identities | `/account/identities` | Change email, link or unlink OAuth providers |
 | Roles & Permissions | `/account/roles-permissions` | View your assigned native role and the effective per-table privileges it grants |
 
-The user dropdown in the header also exposes notifications and theme switching.
+The user menu at the bottom of the sidebar also offers theme switching; notifications live in the bell icon.
 
 ## Admin User Management
 

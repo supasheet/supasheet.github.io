@@ -12,14 +12,15 @@ Templates let you define a **read-only view that produces rows** and then copy t
 - Creating monthly payment placeholders for active hostel allocations
 - Bootstrapping default settings for newly onboarded accounts
 
-A template is just a SQL view tagged with `{"type": "template"}` in its comment. Supasheet picks it up automatically and exposes it under `/$schema/template` and as an action on compatible tables.
+A template is just a SQL view tagged with `{"type": "template"}` in its comment. After `select supasheet.refresh_metadata();`, Supasheet lists it on the module's templates page at `/<schema>/template`. Only plain views are discovered.
 
 ## How It Works
 
-1. Create a view that returns rows shaped like the destination table.
+1. Create a view, `with (security_invoker = true)`, that returns rows shaped like the destination table.
 2. Tag the view with the `template` type — and optionally a `target_table` hint — in its comment.
 3. Grant `select` on the view to the appropriate roles.
-4. Open the resource at `/$schema/template/$template` in the UI, or call `supasheet.apply_template(...)` from SQL.
+4. Run `select supasheet.refresh_metadata();`.
+5. Open the template at `/<schema>/template/<view_name>` in the UI, or call `supasheet.apply_template(...)` from SQL.
 
 When applied, Supasheet inspects both the view and the target table, intersects their columns by name, and runs:
 
@@ -28,18 +29,21 @@ INSERT INTO <schema>.<target_table> (<common columns>)
 SELECT <common columns> FROM <schema>.<template_view>;
 ```
 
-Only columns that exist in **both** the template view and the target table are copied. Defaults, generated columns, and audit fields on the target take over for the rest.
+Only columns that exist in **both** the template view and the target table are copied, in the template view's column order. Defaults, generated columns, and audit fields on the target take over for the rest. If no column names match, the function raises `No matching columns between template "…" and table "…"`.
+
+Column names come from Supasheet's catalog, not live from Postgres: run `select supasheet.refresh_metadata();` after creating or changing the view or the target table, or new columns won't match. Only columns the caller can `select` on each side count toward the match.
 
 ## Defining a Template
 
 ```sql
 -- Step 1: Build the view that produces the desired rows
-CREATE OR REPLACE VIEW hostel.monthly_payment_template AS
+CREATE OR REPLACE VIEW hostel.monthly_payment_template
+WITH (security_invoker = true) AS
 SELECT
   a.id          AS allocation_id,
   a.monthly_rent AS amount,
   date_trunc('month', current_date)::date AS month,
-  'pending'::payment_status AS status
+  'pending'::hostel.payment_status AS status
 FROM hostel.allocations a
 WHERE a.status = 'active';
 
@@ -52,8 +56,11 @@ COMMENT ON VIEW hostel.monthly_payment_template IS '{
 }';
 
 -- Step 3: Grant access directly to the roles that should see this template
-REVOKE ALL ON hostel.monthly_payment_template FROM authenticated, service_role;
+REVOKE ALL ON hostel.monthly_payment_template FROM public, anon, authenticated, service_role;
 GRANT SELECT ON hostel.monthly_payment_template TO "x-admin";
+
+-- Step 4: Refresh Supasheet's catalog
+SELECT supasheet.refresh_metadata();
 ```
 
 ## Comment Metadata
@@ -61,22 +68,22 @@ GRANT SELECT ON hostel.monthly_payment_template TO "x-admin";
 ```typescript
 type TemplateMeta = {
   type: "template"
-  name?: string          // Display name in the templates list
+  name: string           // Display name in the templates list
   description?: string   // Helper text
   target_table?: string  // Default destination — pre-selects the table in the apply dialog
 }
 ```
 
-`target_table` is only a hint — the user can apply the template to any compatible table in the same schema as long as columns line up.
+`target_table` is only a hint: it pre-fills the target table field, which the user can change to any table in the same schema whose columns line up. Give the bare table name, without a schema prefix.
 
 ## Applying a Template
 
 ### From the UI
 
-1. Open **Templates** in the schema sidebar (or browse to `/$schema/template`).
-2. Pick a template — Supasheet shows the preview, description, and column list.
-3. Click **Apply**, choose the target table (defaults to `target_table` if set), and confirm.
-4. Supasheet calls `supasheet.apply_template` and reports how many rows were inserted.
+1. Open **Templates** in the module (or browse to `/<schema>/template`).
+2. Pick a template. Supasheet shows the rows it would insert as a filterable, paginated table.
+3. Click **Apply to Table**, type the target table name (pre-filled from `target_table` if set), and click **Apply**.
+4. Supasheet calls `supasheet.apply_template` and reports how many rows were inserted. Every row the view returns is inserted, whatever filters are set in the preview.
 
 ### From SQL
 
@@ -89,13 +96,13 @@ SELECT supasheet.apply_template(
 -- Returns the number of rows inserted
 ```
 
-The function uses `security invoker`, so it inherits the calling user's RLS context — only rows visible to the user are copied, and the target table's `INSERT` policies are still enforced.
+The function uses `security invoker`, so it runs as the calling user: the target table's `INSERT` grant and RLS policies are enforced, and with a `security_invoker` view only rows visible to the user are copied. Re-applying inserts the rows again; there's no de-duplication.
 
 ## Permissions
 
 | Action | Required permission |
 |--------|---------------------|
-| List templates in a schema | `select` on each template view |
+| List templates in a schema | `select` on each template view (signed-in users only) |
 | Apply a template into a table | `insert` permission + RLS on the target table, **plus** `select` on the template view |
 
 Templates are visible only to users who can read the underlying view.
@@ -108,21 +115,22 @@ Behind the scenes, the UI calls:
 SELECT * FROM supasheet.get_templates('hostel');
 ```
 
-This returns every view with `{"type": "template"}` in its comment that the current user can read. The function is defined in `supabase/migrations/20260506000001_templates.sql`.
+This returns every view with `{"type": "template"}` in its comment that the current user can read. It's executable by signed-in users only.
 
 ## Practical Examples
 
 ### Issuing a payroll batch
 
 ```sql
-CREATE OR REPLACE VIEW hr.payslip_template AS
+CREATE OR REPLACE VIEW hr.payslip_template
+WITH (security_invoker = true) AS
 SELECT
   e.id          AS employee_id,
-  current_payroll() AS payroll_id,
+  hr.current_payroll() AS payroll_id,
   e.salary      AS gross_salary,
   0::numeric    AS deductions,
   e.salary      AS net_salary,
-  'pending'::payslip_status AS status
+  'pending'::hr.payslip_status AS status
 FROM hr.employees e
 WHERE e.status = 'active';
 
@@ -136,7 +144,8 @@ COMMENT ON VIEW hr.payslip_template IS '{
 ### Bootstrapping default categories on new tenant onboarding
 
 ```sql
-CREATE OR REPLACE VIEW blog.default_categories_template AS
+CREATE OR REPLACE VIEW blog.default_categories_template
+WITH (security_invoker = true) AS
 SELECT name, slug, description FROM (VALUES
   ('News',         'news',         'Latest news'),
   ('Tutorials',    'tutorials',    'How-to articles'),
@@ -154,9 +163,9 @@ COMMENT ON VIEW blog.default_categories_template IS '{
 ## Best Practices
 
 - **Keep the view deterministic.** Templates are most useful when each application creates a predictable batch.
-- **Name columns to match the target table.** Anything that doesn't match is silently ignored.
+- **Name columns to match the target table.** Anything that doesn't match is silently ignored. Cast literals to the target column's type (`'pending'::hostel.payment_status`), since a type mismatch fails the insert.
 - **Use sensible defaults** (`status`, `created_at`) so users don't end up with rows that need follow-up edits.
-- **Lock down with RLS.** Combine the view's `select` policy with the target table's `insert` policy so only authorised users can apply.
+- **Lock down with grants and RLS.** Combine the view's `select` grant with the target table's `insert` grant and policies so only authorised users can apply.
 - **Pair with audit logging.** Templates can insert many rows at once — audit them just like any other write.
 
 ## Next Steps

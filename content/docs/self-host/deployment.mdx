@@ -12,14 +12,19 @@ Before deploying, you need:
    - Click "New Project"
    - Note your project URL and API keys
 
-2. **Push Database Migrations**
+2. **Push Database Migrations and Edge Functions**
    ```bash
    # Link to your Supabase project
-   npx supabase link --project-ref your-project-ref
+   pnpm supabase link --project-ref your-project-ref
 
    # Push all migrations
-   npx supabase db push
+   pnpm supabase db push
+
+   # Deploy the admin-* Edge Functions
+   pnpm supabase functions deploy
    ```
+
+   Then enable the `supasheet.custom_access_token` hook and expose the `supasheet` schema in the dashboard — see [Database Setup](/self-host/database-setup#cloud-setup-production).
 
 3. **Configure Environment Variables**
    - Get credentials from Supabase dashboard
@@ -41,18 +46,28 @@ See **[Environment Variables](/self-host/environment-variables)** for details.
 Supasheet is a Vite SPA. Build it with:
 
 ```bash
-npm run build
+pnpm build
 ```
 
 This outputs static files to the `dist/` directory. Preview the production build locally before deploying:
 
 ```bash
-npm run preview
+pnpm preview
 ```
 
 ## Deployment Platforms
 
-### Netlify (Recommended)
+### Cloudflare Workers (the repo's setup)
+
+The repo ships a Worker config: `wrangler.toml` serves `dist/` as static assets (with single-page-application fallback) through `worker.js`, and the `deploy` script builds and deploys it:
+
+```bash
+pnpm run deploy   # vp build && wrangler deploy
+```
+
+`wrangler.toml` is configured for Supasheet's own hosting: a `[[routes]]` entry for `*.supasheet.app/*` and a `CONFIGS` KV namespace. On `*.supasheet.app` subdomains, `worker.js` looks up the project's publishable key in that KV namespace and injects it into `index.html`; on any other hostname it serves `index.html` unchanged, so the `VITE_*` values baked in at build time apply. For your own deployment, set your own `name` and `[[routes]]`, and remove the `[[kv_namespaces]]` block (or point it at a namespace in your account) before running `pnpm run deploy`.
+
+### Netlify
 
 ```bash
 npm i -g netlify-cli
@@ -61,7 +76,7 @@ netlify deploy --prod --dir=dist
 ```
 
 Or connect your Git repository at [netlify.com](https://netlify.com):
-- Build command: `npm run build`
+- Build command: `pnpm build`
 - Publish directory: `dist`
 
 Add environment variables under **Site Settings** → **Environment Variables**.
@@ -80,7 +95,7 @@ Set the output directory to `dist` in your Vercel project settings. Add environm
 
 1. Go to [dash.cloudflare.com](https://dash.cloudflare.com) → **Workers & Pages**
 2. Connect your Git repository
-3. Set build command: `npm run build`
+3. Set build command: `pnpm build`
 4. Set output directory: `dist`
 5. Add environment variables and deploy
 
@@ -90,10 +105,11 @@ Serve the static build with nginx:
 
 **Dockerfile:**
 ```dockerfile
-FROM node:20-alpine AS builder
+FROM node:24-alpine AS builder
 WORKDIR /app
-COPY package*.json ./
-RUN npm install
+RUN corepack enable pnpm
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+RUN pnpm install --frozen-lockfile
 COPY . .
 
 # Build-time env (Vite inlines VITE_* at build time)
@@ -102,7 +118,7 @@ ARG VITE_SUPABASE_PUBLISHABLE_KEY
 ENV VITE_SUPABASE_URL=$VITE_SUPABASE_URL \
     VITE_SUPABASE_PUBLISHABLE_KEY=$VITE_SUPABASE_PUBLISHABLE_KEY
 
-RUN npm run build
+RUN pnpm build
 
 FROM nginx:alpine
 COPY --from=builder /app/dist /usr/share/nginx/html
@@ -131,15 +147,16 @@ docker run -p 80:80 supasheet
 ### VPS (Ubuntu/Debian)
 
 ```bash
-# Install dependencies (use NodeSource for Node.js 20+)
-curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
+# Install dependencies (use NodeSource for Node.js 24)
+curl -fsSL https://deb.nodesource.com/setup_24.x | sudo -E bash -
 sudo apt update && sudo apt install -y nodejs nginx
+sudo corepack enable pnpm
 
 # Clone and build
 git clone https://github.com/supasheet/supasheet.git
 cd supasheet
-npm install
-npm run build
+pnpm install
+pnpm build
 
 # Copy build to nginx web root
 sudo cp -r dist/* /var/www/html/
@@ -168,10 +185,10 @@ After deploying, ensure migrations are applied:
 
 ```bash
 # Link to your Supabase project
-npx supabase link --project-ref your-project-ref
+pnpm supabase link --project-ref your-project-ref
 
 # Push all migrations
-npx supabase db push
+pnpm supabase db push
 ```
 
 For CI/CD pipelines:
@@ -180,7 +197,7 @@ For CI/CD pipelines:
 export SUPABASE_PROJECT_REF=your-project-ref
 export SUPABASE_ACCESS_TOKEN=your-access-token
 
-npx supabase db push
+pnpm supabase db push
 ```
 
 ## Post-Deployment
