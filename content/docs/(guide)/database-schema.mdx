@@ -3,8 +3,6 @@ title: Database Schema
 description: How Supasheet organises its schemas, the meta layer, and feature views
 ---
 
-import { Callout } from 'fumadocs-ui/components/callout';
-
 ## Schema Organisation
 
 Supasheet uses PostgreSQL schemas to separate concerns. You build your application in **your own schemas** (one per domain) and let Supasheet introspect them through its `supasheet` meta schema.

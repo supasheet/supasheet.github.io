@@ -1,0 +1,20 @@
+allowBuilds:
+  esbuild: true
+  sharp: true
+  workerd: true
+minimumReleaseAgeExclude:
+  - '@astrojs/internal-helpers@0.14.0'
+  - '@astrojs/markdown-satteri@0.5.0'
+  - '@astrojs/react-renderer@0.1.5'
+  - '@astrojs/react@7.1.10'
+  - '@astrojs/runtime@0.1.4'
+  - '@astrojs/vite-plugin-astro@0.1.5'
+  - '@cloudflare/workers-utils@0.64.0'
+  - '@fumadocs/astro@0.4.1'
+  - '@fumadocs/base-ui@16.20.4'
+  - '@fumadocs/satteri@0.9.1'
+  - astro@7.5.0
+  - fumadocs-core@16.20.4
+  - lucide-react@1.90.0
+  - miniflare@5.20261208.1
+  - wrangler@4.173.1

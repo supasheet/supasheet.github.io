@@ -2,32 +2,35 @@
   "name": "supasheet-docs",
   "version": "0.0.0",
   "private": true,
+  "type": "module",
   "scripts": {
-    "build": "next build",
-    "dev": "next dev",
-    "start": "next start",
-    "postinstall": "fumadocs-mdx",
-    "lint": "eslint"
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "wrangler dev",
+    "deploy": "astro build && wrangler deploy",
+    "typecheck": "astro sync && tsc --noEmit",
+    "astro": "astro"
   },
   "dependencies": {
-    "next": "16.2.10",
-    "react": "^19.2.7",
-    "react-dom": "^19.2.7",
-    "lucide-react": "^1.23.0",
-    "fumadocs-ui": "16.10.7",
-    "fumadocs-core": "16.10.7",
-    "fumadocs-mdx": "15.0.13"
+    "@astrojs/react": "^7.1.10",
+    "@fontsource-variable/inter": "^5.3.1",
+    "@fumadocs/astro": "0.4.1",
+    "astro": "^7.5.0",
+    "fumadocs-core": "16.20.4",
+    "fumadocs-ui": "npm:@fumadocs/base-ui@16.20.4",
+    "lucide-react": "^1.90.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "sharp": "^0.35.6",
+    "takumi-js": "^2.22.1"
   },
   "devDependencies": {
-    "@types/node": "26.1.0",
-    "@types/react": "^19.2.17",
-    "@types/react-dom": "^19.2.3",
-    "typescript": "^6.0.3",
+    "@tailwindcss/vite": "^4.3.5",
     "@types/mdx": "^2.0.14",
-    "@tailwindcss/postcss": "^4.3.2",
-    "tailwindcss": "^4.3.2",
-    "postcss": "^8.5.16",
-    "eslint": "^9.39.4",
-    "eslint-config-next": "16.2.10"
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.0.2",
+    "wrangler": "^4.173.1"
   }
 }

@@ -3,8 +3,6 @@ title: AI Coding Agents
 description: Use the bundled Supasheet skill with Claude Code, Cursor, Codex, and other coding agents
 ---
 
-import { Callout } from 'fumadocs-ui/components/callout';
-
 Supasheet is SQL-first: new features — tables, views, dashboards, charts, reports, permissions, triggers — are implemented entirely in SQL migrations, with no app code. That makes a self-hosted instance a great fit for AI coding agents, as long as the agent knows Supasheet's conventions.
 
 To teach it those conventions, the repository ships an **agent skill** at `.agents/skills/supasheet/`. It follows the open [Agent Skills](https://agentskills.io) format (a `SKILL.md` entry point with supporting rule and reference files) and encodes everything an agent needs to build features correctly:

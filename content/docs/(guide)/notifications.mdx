@@ -3,8 +3,6 @@ title: Notifications
 description: In-app notifications with fan-out, per-user read state, and trigger-driven delivery
 ---
 
-import { Callout } from 'fumadocs-ui/components/callout';
-
 ## Overview
 
 Supasheet ships a complete in-app notifications system. It's optimised for **fan-out** — one event creates a single notification row and N per-user delivery rows — so you can deliver a single broadcast to every user with a role, every user whose role holds a specific table privilege, or any custom user list, without duplicating payloads.

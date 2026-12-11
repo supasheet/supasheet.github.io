@@ -3,8 +3,6 @@ title: Comments
 description: Comments on any record, from any table, gated by the table's own SELECT access
 ---
 
-import { Callout } from 'fumadocs-ui/components/callout';
-
 ## Overview
 
 Supasheet ships a generic comments system — any record in any table can have a comment thread without you adding new columns or migrations. Comments are stored centrally in `supasheet.comments`, and access to a table's comment thread is simply whatever `SELECT` privilege already exists on that table — there's nothing extra to configure per table.

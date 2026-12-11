@@ -1,76 +1,57 @@
 # Supasheet Documentation
 
-Official documentation for [Supasheet](https://github.com/supasheet/supasheet) - a SQL-first, Supabase-native application platform.
+Source for [docs.supasheet.app](https://docs.supasheet.app), the documentation for [Supasheet](https://github.com/supasheet/supasheet), a SQL-first application platform built on Supabase.
 
-## About Supasheet
-
-Supasheet is a powerful, code-first application platform where you primarily write SQL to define your entire application - from admin panels to full ERPs and CRMs. It leverages Supabase's core features (PostgREST, Auth, Storage, RLS) and automatically generates UI based on your database schema.
-
-### Key Features
-
-- **CRUD Operations** - Define tables and views in SQL, get automatic UI
-- **Authentication & Authorization** - Supabase Auth + PostgreSQL RLS
-- **Charts & Dashboards** - Visualizations using SQL views
-- **Reports** - Generate reports from SQL queries
-- **Audit Logs** - Automatic change tracking with PostgreSQL triggers
-- **Storage Management** - File upload/management with Supabase Storage
-- **SQL Editor** - Built-in database management
+Built with [Fumadocs](https://fumadocs.dev/docs/astro) on [Astro](https://astro.build), statically generated and served from Cloudflare Workers static assets. The theme uses the same tokens, font (Inter) and logo as the Supasheet app.
 
 ## Development
 
-Run the development server:
+Requires Node.js 22+ and pnpm.
 
 ```bash
-npm run dev
-# or
-pnpm dev
-# or
-yarn dev
+pnpm install
+pnpm dev        # http://localhost:4321
+pnpm build      # static output in dist/
+pnpm preview    # serve dist/ with wrangler, like production
+pnpm typecheck
 ```
 
-Open http://localhost:3000 with your browser to see the result.
+## Deploy
 
-## Documentation Structure
+```bash
+pnpm run deploy
+```
 
-The documentation is organized into three main sections:
+Builds the site and runs `wrangler deploy`. `wrangler.jsonc` serves `dist/` as static assets on the `docs.supasheet.app` custom domain, with `404.html` for unknown paths.
 
-### 📚 Guide (`/docs/guide`)
-Learn how to use Supasheet as a framework:
-- Installation & Quickstart
-- SQL-First Philosophy
-- CRUD Operations
-- Database Schema & Data Types
-- Authorization with RLS
-- Charts, Dashboards & Reports
-- Audit Logs & User Management
-- Storage & SQL Editor
-- Complete Examples
+## Content
 
-### 🚀 Self-Host (`/docs/self-host`)
-Deploy Supasheet on your own infrastructure:
-- Prerequisites
-- Database Setup
-- Deployment Options
-- Internationalization
+Pages are MDX files in `content/docs`. Navigation comes from each folder's `meta.json`.
 
-## Project Structure
+| Section | Folder | URL |
+| --- | --- | --- |
+| Guide | `content/docs/(guide)` | `/` |
+| Self-Host | `content/docs/self-host` | `/self-host` |
+| Managed Solution | `content/docs/managed` | `/managed` |
 
-- `content/docs/` - MDX documentation files
-- `lib/source.ts` - Content source adapter using Fumadocs
-- `lib/layout.shared.tsx` - Shared layout configuration
-- `app/(home)` - Landing page and marketing pages
-- `app/docs` - Documentation layout and pages
-- `app/api/search/route.ts` - Search API route handler
+`Callout`, `Card`, `Cards`, `Steps`, `Step`, `Tabs` and `Tab` are available in every page without imports (`src/components/mdx.tsx`).
 
-## Technology Stack
+## Generated files
 
-- **Framework**: Next.js 15 (App Router)
-- **Documentation**: [Fumadocs](https://fumadocs.dev)
-- **Styling**: Tailwind CSS
-- **Components**: Fumadocs UI
+Each build also produces:
 
-## Learn More
+- `/llms.txt`, `/llms-full.txt`, and `llms-full.txt` per section, for AI agents
+- `<page>.md`, the Markdown of each page (`/index.md` for the home page)
+- `/og/<page>/image.webp`, the Open Graph image of each page
+- `/api/search`, the static search index
 
-- [Supasheet Repository](https://github.com/supasheet/supasheet)
-- [Fumadocs Documentation](https://fumadocs.dev)
-- [Next.js Documentation](https://nextjs.org/docs)
+## Structure
+
+```
+content/docs/        MDX pages and meta.json
+public/              favicons, logo and images
+src/components/      docs layout, MDX components, search, logo
+src/lib/             content source, shared config, llms helpers
+src/pages/           routes: pages, search, OG images, llms files, 404
+src/styles/          theme (shared tokens with the Supasheet app)
+```

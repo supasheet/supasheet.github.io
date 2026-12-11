@@ -3,8 +3,6 @@ title: Row Actions
 description: Custom, permission-gated operations exposed as buttons and menu items on a record
 ---
 
-import { Callout } from 'fumadocs-ui/components/callout';
-
 ## Overview
 
 Row actions let you attach custom business operations — beyond the built-in Create / Edit / Delete — to a resource's records: cancelling an order, publishing a post, duplicating a task, bumping a priority. Each action is just a **SQL function tagged with `{"type": "action"}`** in its comment. Supasheet discovers it automatically and renders it as a button or dropdown item on that record — in the header of its detail page (and of a singleton resource's single-record page), and on its row in the related-records tables on a parent's detail page.

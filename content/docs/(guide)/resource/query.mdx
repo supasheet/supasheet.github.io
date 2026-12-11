@@ -3,8 +3,6 @@ title: Query Configuration
 description: Configure default sorting, filtering, and joins for your tables
 ---
 
-import { Callout } from 'fumadocs-ui/components/callout';
-
 ## Overview
 
 Supasheet allows you to configure default queries for your tables using JSON metadata in table comments. This lets you set default sorting, filtering, and which already-related tables to embed by default — the behavior users see when they first open a resource. `query` is a display-configuration layer on top of your actual SQL schema: it never creates relationships or joins on its own, it only controls how the data query behind the resource's views (grid, kanban, calendar, gallery, list, tree, gantt) is shaped once those relationships already exist (via foreign keys, in the case of `join`).

@@ -3,8 +3,6 @@ title: Custom Forms
 description: A full multi-field form UI backed by a SQL function, listed in the Forms section of the schema overview
 ---
 
-import { Callout } from 'fumadocs-ui/components/callout';
-
 ## Overview
 
 Custom forms let you ship an operation that doesn't fit the built-in Create / Edit dialog: logging time against a task, onboarding a client together with its first project, generating invoice line items, previewing a computed report. Each form is just a **SQL function tagged with `{"type": "form"}`** in its comment. Supasheet discovers it automatically, lists it as a card in the **Forms** section of the schema overview (`/$schema`), and renders its arguments as a full form — sections, relation pickers, everything the standard create form supports.

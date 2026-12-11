@@ -3,8 +3,6 @@ title: Dashboards, Charts & Reports
 description: SQL-backed widgets, charts, printable reports, and templates
 ---
 
-import { Callout } from 'fumadocs-ui/components/callout';
-
 ## The Model: SQL In, UI Out
 
 Dashboard widgets, charts, reports, and templates are all **views** in a module, marked by a JSON comment. You write the query; the shape of its result columns drives what the app shows. The platform gives you an editor with a live preview for each, then creates the view `with (security_invoker = true)`, grants `select` to the roles you choose, sets the comment, and refreshes Supasheet's metadata.

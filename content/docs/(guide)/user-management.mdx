@@ -3,8 +3,6 @@ title: User Management
 description: Understanding Supasheet's user and account system
 ---
 
-import { Callout } from 'fumadocs-ui/components/callout';
-
 ## Overview
 
 Supasheet provides a complete user management system on top of Supabase Auth. Public sign-ups are off by default — an `x-admin` creates or invites users ([Sign-ups](#sign-ups)). Every new auth user gets a profile row automatically, profile updates flow between `auth.users` and `supasheet.users`, and admin operations (create / invite / update / delete) are wired through dedicated Edge Functions that call the Supabase Admin API.
