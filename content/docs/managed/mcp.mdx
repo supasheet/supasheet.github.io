@@ -11,13 +11,22 @@ The hosted Supasheet MCP server lets AI coding agents build complete application
 
 The server speaks the standard MCP streamable-HTTP transport, so it works with Claude Code, Cursor, Windsurf, and any other MCP client.
 
+<Callout title="Free, and separate from the hosted plan">
+The MCP server connects straight to Supabase. It needs no Supasheet account, trial, or subscription: anyone with a Supabase account can use it on their own projects, as long as Supasheet is installed on them (hosted or [self-hosted](/self-host)).
+</Callout>
+
 ## Connecting
 
 ```
 https://mcp.supasheet.app/mcp
 ```
 
-No tokens to create or paste: the server is its own OAuth 2.1 authorization server. Your MCP client discovers it, registers automatically, and opens a browser window where you sign in with your **Supabase account** and authorize access to your projects. Your Supabase credentials stay on the server — MCP clients only ever hold a Supasheet-issued token.
+No tokens to create or paste: the server is its own OAuth 2.1 authorization server. Your MCP client discovers it, registers itself, and opens a browser window:
+
+1. **Supasheet MCP** asks you to confirm that this client may connect to Supabase on your behalf. It shows the client's name and where access is sent.
+2. **Supabase** asks you to sign in, pick an organization, and choose which projects to share: all projects, or only the ones you select.
+
+Your Supabase tokens stay on the server, encrypted; MCP clients only ever hold a token issued by the Supasheet MCP server.
 
 Claude Code:
 
@@ -38,7 +47,17 @@ or in `.mcp.json`:
 }
 ```
 
-One connection covers all your projects: each tool takes a `project_ref` parameter, and `list_projects` shows every Supabase project on your account with its Supasheet install status. Tools only operate on projects **installed on Supasheet** with an active plan or an unexpired trial — everything else returns a clear denial.
+### Which projects it can use
+
+Each tool takes a `project_ref` parameter. The server can only reach the projects you shared on the Supabase consent screen, and `list_projects` lists exactly those, each with `supasheet_installed`.
+
+- **Supasheet must be installed.** Tools refuse a shared project that has no `supasheet` schema and tell you to install Supasheet first.
+- **Sharing more projects.** Projects you didn't select (and projects created after you connected, if you selected specific ones) are not reachable. Reconnect the MCP server and pick them on the Supabase consent screen; the new selection replaces the old one.
+- **Permissions are yours.** Supabase applies your role in the organization: write tools need a role that can run SQL and change API settings (Developer or Administrator).
+
+### Staying connected
+
+The connection refreshes itself in the background. If you revoke the app in Supabase (Organization settings → OAuth apps) or remove yourself from the organization, the next refresh fails and your MCP client asks you to sign in again.
 
 ### Read-only mode
 
@@ -66,7 +85,16 @@ The introspection tools return the JSON comment metadata on tables, columns, vie
 
 ## Typical Flow
 
-1. Connect your MCP client and sign in with your Supabase account when the browser window opens.
+1. Connect your MCP client, approve it, and share your project on the Supabase consent screen when the browser window opens.
 2. Prompt: *"Add an expenses module: categories and expenses tables, a kanban by status, a monthly spend chart. Everyone signed in can read and add expenses; only admins can delete."*
 3. The agent calls `list_projects` and `get_supasheet_status` to orient itself, reads the relevant conventions, then applies ordered migrations via `apply_migration` — granting `select, insert` to `authenticated` and `delete` to `x-admin`. No new roles are needed; it would use `create_role` only if you asked for a finer split (say, managers who approve expenses).
-4. Refresh your Supasheet app — the new resources are live.
+4. Refresh your Supasheet app: the new resources are live.
+
+## Troubleshooting
+
+| Message | What to do |
+| --- | --- |
+| *Project "…" was not shared when you connected* | Reconnect the MCP server and select the project on the Supabase consent screen. |
+| *Supasheet is not installed on project "…"* | Install Supasheet on the project ([managed](/managed/getting-started) or [self-hosted](/self-host)), then retry. |
+| *Supabase access was revoked. Connect again.* | The app was revoked in Supabase or your access changed. Reconnect from your MCP client. |
+| A write tool returns *403 Forbidden* | Your role in the Supabase organization can't make that change. Ask an owner for Developer or Administrator. |
